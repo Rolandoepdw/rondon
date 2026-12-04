@@ -56,12 +56,23 @@ class GetReplacementCandidates
 
             final lastDateEither = await shiftRepository
                 .getLastAssignedShiftDate(neighbor.id, targetDate);
+            final lastDateFailure = lastDateEither.fold<Failure?>(
+              (failure) => failure,
+              (_) => null,
+            );
+            if (lastDateFailure != null) return Left(lastDateFailure);
             final lastDate = lastDateEither.getOrElse(() => null);
+
             final restConflict = await shiftRepository.hasShiftWithinRestWindow(
               neighbor.id,
               targetDate,
               minDays,
             );
+            final restFailure = restConflict.fold<Failure?>(
+              (failure) => failure,
+              (_) => null,
+            );
+            if (restFailure != null) return Left(restFailure);
             if (restConflict.getOrElse(() => true)) continue;
             if (lastDate != null &&
                 _daysBetween(lastDate, targetDate) <= minDays) {

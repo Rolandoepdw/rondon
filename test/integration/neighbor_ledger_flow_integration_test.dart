@@ -1,26 +1,20 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:path/path.dart';
 import 'package:rondon/database/app_database.dart';
 import 'package:rondon/features/neighbors/data/repositories/neighbor_repository_impl.dart';
 import 'package:rondon/features/neighbors/domain/entities/neighbor.dart';
 import 'package:rondon/features/neighbors/domain/repositories/neighbor_repository.dart';
 
+import '../support/db_harness.dart';
+
 void main() {
-  setUpAll(() {
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-  });
+  setUpAll(DbHarness.initFfi);
 
   late AppDatabase appDatabase;
   late NeighborRepositoryImpl repository;
 
   setUp(() async {
-    databaseFactory = databaseFactoryFfi;
-    final dbPath = await getDatabasesPath();
-    await deleteDatabase(join(dbPath, 'rondon.db'));
+    await DbHarness.reset();
     appDatabase = AppDatabase.instance;
-    await appDatabase.close();
     repository = NeighborRepositoryImpl(appDatabase: appDatabase);
   });
 

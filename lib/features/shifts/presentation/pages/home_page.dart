@@ -431,6 +431,10 @@ class _ShiftTicket extends StatelessWidget {
     final template = shift.template;
     final deficit = shift.isCoverageDeficit;
     final audited = shift.status == ShiftStatus.auditado;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final canAdjust = !audited && !shift.date.isBefore(today);
+    final canAudit = !audited && shift.hasEnded(DateTime.now());
 
     return AppCard(
       padding: EdgeInsets.zero,
@@ -540,13 +544,13 @@ class _ShiftTicket extends StatelessWidget {
                       icon: Icons.chat_bubble_outline,
                       onPressed: () => _showWhatsAppSheet(context, shift),
                     ),
-                    if (!audited)
+                    if (canAdjust)
                       AppButton.secondary(
                         label: 'Ajustar',
                         icon: Icons.tune,
                         onPressed: () => _openEditor(context),
                       ),
-                    if (!audited)
+                    if (canAudit)
                       AppButton.primary(
                         label: 'Auditar',
                         icon: Icons.fact_check_outlined,
@@ -586,6 +590,16 @@ class _ShiftTicket extends StatelessWidget {
   ) {
     if (shift.status == ShiftStatus.auditado) return;
     if (assignment.attendanceStatus == AttendanceStatus.falta) return;
+    if (assignment.isSubstitute) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No se puede sustituir a un refuerzo. Regulariza primero la sustitución.',
+          ),
+        ),
+      );
+      return;
+    }
     final neighbor = assignment.neighbor;
     if (neighbor == null) return;
     context.showThemedBottomSheet(

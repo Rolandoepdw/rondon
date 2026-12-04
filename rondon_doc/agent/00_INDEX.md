@@ -53,8 +53,11 @@ When work happens:
 - **Iteration:** Agent workbench + manual planning flexibility.
 - **Goal:** document the real scope, make cross-date planning changes possible,
   replace the seed with deterministic scenario coverage, and add test tools.
-- **Status:** core slice landed (swap/move/add/remove, overrides, change log,
-  scenario seed, widget test). Audit reopen and change-log UI remain P1.
+- **Status:** core slice landed and hardened against external review:
+  swap/move/add/remove, overrides, change log, scenario seed, widget test,
+  desktop DB path, audit guards and compensation. Template snapshot, hourly
+  intervals and audit reopen remain P1.
+- **Review response:** `rondon_doc/revisions/09_RESPUESTA_AGENTE.md`.
 - **Non-goal for this iteration:** public/user documentation rewrite, cloud sync,
   multi-user, automatic push notifications.
 

@@ -15,8 +15,10 @@ import 'package:rondon/features/shifts/domain/repositories/shift_repository.dart
 
 class ShiftRepositoryImpl implements IShiftRepository {
   final AppDatabase appDatabase;
+  final DateTime Function() now;
 
-  ShiftRepositoryImpl({required this.appDatabase});
+  ShiftRepositoryImpl({required this.appDatabase, DateTime Function()? now})
+    : now = now ?? DateTime.now;
 
   @override
   Future<Either<Failure, List<ScheduledShiftEntity>>> getShiftsByDateRange(
@@ -34,7 +36,7 @@ class ShiftRepositoryImpl implements IShiftRepository {
         'scheduled_shifts',
         where: 'date BETWEEN ? AND ?',
         whereArgs: [startStr, endStr],
-        orderBy: 'date ASC',
+        orderBy: 'date ASC, shift_template_id ASC',
       );
 
       List<ScheduledShiftEntity> shifts = [];
@@ -122,17 +124,21 @@ class ShiftRepositoryImpl implements IShiftRepository {
   }) async {
     try {
       final db = await appDatabase.database;
-      final shiftRows = await db.query(
-        'scheduled_shifts',
-        where: 'id = ?',
-        whereArgs: [shiftId],
-      );
-      if (shiftRows.isEmpty) {
+      final shift = await _loadShiftContext(db, shiftId);
+      if (shift == null) {
         return const Left(ValidationFailure('Turno no encontrado'));
       }
-      if (shiftRows.first['status'] == ShiftStatus.auditado.value) {
+      if (shift.isAudited) {
         return const Left(
           ValidationFailure('Un turno auditado ya no se puede replanificar'),
+        );
+      }
+      final today = _dateOnly(now());
+      if (shift.date.isBefore(today)) {
+        return const Left(
+          ValidationFailure(
+            'Los turnos pasados deben auditarse; no se pueden replanificar.',
+          ),
         );
       }
 
@@ -146,6 +152,13 @@ class ShiftRepositoryImpl implements IShiftRepository {
           ValidationFailure('El vecino no participa en este turno'),
         );
       }
+      if ((originalRows.first['is_substitute'] as int? ?? 0) == 1) {
+        return const Left(
+          ValidationFailure(
+            'No se puede sustituir a un refuerzo. Regulariza primero la sustitución.',
+          ),
+        );
+      }
       if (originalRows.first['attendance_status'] ==
           AttendanceStatus.falta.value) {
         return const Left(
@@ -154,6 +167,19 @@ class ShiftRepositoryImpl implements IShiftRepository {
           ),
         );
       }
+
+      final settingsRows = await db.query(
+        'app_settings',
+        where: 'key IN (?, ?)',
+        whereArgs: ['min_days_between_shifts', 'allow_under_quota'],
+      );
+      final settings = {
+        for (final row in settingsRows)
+          row['key'] as String: row['value'] as String,
+      };
+      final minDays =
+          int.tryParse(settings['min_days_between_shifts'] ?? '') ?? 3;
+      final allowUnderQuota = settings['allow_under_quota'] == '1';
 
       OperationalProfile? substituteProfile;
       if (substituteNeighborId != null) {
@@ -181,41 +207,20 @@ class ShiftRepositoryImpl implements IShiftRepository {
           );
         }
 
-        final templateRows = await db.query(
-          'shift_templates',
-          where: 'id = ?',
-          whereArgs: [shiftRows.first['shift_template_id']],
-        );
-        if (templateRows.isEmpty) {
-          return const Left(
-            ValidationFailure('La plantilla del turno no existe'),
-          );
-        }
         final substitute = substituteRows.first;
         if ((substitute['is_active'] as int) != 1) {
           return const Left(ValidationFailure('El sustituto está inactivo'));
         }
-        final template = templateRows.first;
         final isWoman = substitute['gender'] == Gender.female.value;
-        if (template['allowed_gender'] ==
-                AllowedGenderPolicy.femaleOnly.value &&
-            !isWoman) {
+        if (shift.allowedGender == AllowedGenderPolicy.femaleOnly && !isWoman) {
           return const Left(
             ValidationFailure('Este turno es solo para mujeres'),
           );
         }
 
-        final settingsRows = await db.query(
-          'app_settings',
-          where: 'key = ?',
-          whereArgs: ['min_days_between_shifts'],
-        );
-        final minDays = settingsRows.isEmpty
-            ? 3
-            : (int.tryParse(settingsRows.first['value'] as String) ?? 3);
         final restCheck = await hasShiftWithinRestWindow(
           substituteNeighborId,
-          DateTime.parse(shiftRows.first['date'] as String),
+          shift.date,
           minDays,
         );
         if (restCheck.isLeft()) {
@@ -232,16 +237,34 @@ class ShiftRepositoryImpl implements IShiftRepository {
           );
         }
 
-        substituteProfile = _effectiveProfile(substitute, template);
-      } else {
-        final allowRows = await db.query(
-          'app_settings',
-          where: 'key = ?',
-          whereArgs: ['allow_under_quota'],
+        substituteProfile = _effectiveProfile(substitute, shift.templateMap);
+      }
+
+      final currentAssignments = await _loadAssignmentSnapshots(db, shiftId);
+      final resultingAssignments = currentAssignments
+          .where((assignment) => assignment.neighborId != originalNeighborId)
+          .toList();
+      if (substituteNeighborId != null) {
+        resultingAssignments.add(
+          _AssignmentSnapshot.virtual(
+            neighborId: substituteNeighborId,
+            effectiveProfile: substituteProfile ?? effectiveProfile,
+          ),
         );
-        final allowUnderQuota =
-            allowRows.isNotEmpty && allowRows.first['value'] == '1';
-        if (!allowUnderQuota) return const Left(UnderQuotaNotAllowedFailure());
+      }
+      final effectiveCount = resultingAssignments
+          .where((a) => !a.isAbsent)
+          .length;
+      final activeCount = resultingAssignments
+          .where(
+            (a) =>
+                !a.isAbsent && a.effectiveProfile == OperationalProfile.active,
+          )
+          .length;
+      if (!allowUnderQuota &&
+          (effectiveCount < shift.targetQuota ||
+              activeCount < shift.minActiveProfiles)) {
+        return const Left(UnderQuotaNotAllowedFailure());
       }
 
       AppLogger.update('SHIFTS', 'Executing substitution in shift $shiftId');
@@ -323,48 +346,82 @@ class ShiftRepositoryImpl implements IShiftRepository {
   }) async {
     try {
       final db = await appDatabase.database;
-      final shiftRows = await db.query(
-        'scheduled_shifts',
-        where: 'id = ?',
-        whereArgs: [shiftId],
-      );
-      if (shiftRows.isEmpty) {
+      final shift = await _loadShiftContext(db, shiftId);
+      if (shift == null) {
         return const Left(ValidationFailure('Turno no encontrado'));
       }
       // Auditing is terminal. Repeating the same action keeps the same result.
-      if (shiftRows.first['status'] == ShiftStatus.auditado.value) {
-        return const Right(null);
-      }
-      final shiftDate = DateTime.parse(shiftRows.first['date'] as String);
-      final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
-      if (shiftDate.isAfter(today)) {
+      if (shift.isAudited) return const Right(null);
+
+      final clock = now();
+      if (!shift.hasEnded(clock)) {
         return const Left(
-          ValidationFailure('No se puede auditar una guardia futura'),
+          ValidationFailure(
+            'Solo se puede auditar una guardia después de que termine.',
+          ),
         );
       }
 
       AppLogger.update('SHIFTS', 'Auditing attendance for shift $shiftId');
-      await db.transaction((txn) async {
-        for (final entry in attendanceMap.entries) {
-          final neighborId = entry.key;
-          final status = entry.value;
-          if (status == AttendanceStatus.pendiente) continue;
+      final failure = await db.transaction<Failure?>((txn) async {
+        final assignments = await txn.query(
+          'shift_assignments',
+          where: 'scheduled_shift_id = ?',
+          whereArgs: [shiftId],
+        );
+        final assignmentIds = assignments
+            .map((assignment) => assignment['neighbor_id'] as String)
+            .toSet();
 
-          final assignmentResult = await txn.query(
-            'shift_assignments',
-            where: 'scheduled_shift_id = ? AND neighbor_id = ?',
-            whereArgs: [shiftId, neighborId],
+        for (final assignment in assignments) {
+          final neighborId = assignment['neighbor_id'] as String;
+          final decision = attendanceMap[neighborId];
+          if (decision == null || decision == AttendanceStatus.pendiente) {
+            return ValidationFailure(
+              'Falta la decisión de asistencia de $neighborId. '
+              'No se puede cerrar una auditoría parcial.',
+            );
+          }
+        }
+        for (final neighborId in attendanceMap.keys) {
+          if (!assignmentIds.contains(neighborId)) {
+            return ValidationFailure(
+              'El mapa de auditoría incluye a $neighborId, que no pertenece al turno.',
+            );
+          }
+        }
+
+        for (final assignment in assignments) {
+          final neighborId = assignment['neighbor_id'] as String;
+          final newStatus = attendanceMap[neighborId]!;
+          final currentStatus = AttendanceStatus.fromString(
+            assignment['attendance_status'] as String,
           );
-
-          if (assignmentResult.isEmpty) continue;
-
-          final assignment = assignmentResult.first;
           final isAlreadyImpacted =
-              (assignment['balance_impacted'] as int) == 1;
-          final isSubstitute = (assignment['is_substitute'] as int) == 1;
+              (assignment['balance_impacted'] as int? ?? 0) == 1;
+          final isSubstitute = (assignment['is_substitute'] as int? ?? 0) == 1;
 
-          if (status == AttendanceStatus.presente &&
+          if (newStatus == AttendanceStatus.presente &&
+              currentStatus == AttendanceStatus.falta &&
+              isAlreadyImpacted) {
+            await _insertLedgerCorrection(
+              txn,
+              neighborId: neighborId,
+              shiftId: shiftId,
+              delta: 1,
+              notes: 'Reversión de ausencia al auditar',
+            );
+          } else if (newStatus == AttendanceStatus.falta &&
+              currentStatus == AttendanceStatus.presente &&
+              isAlreadyImpacted) {
+            await _insertLedgerCorrection(
+              txn,
+              neighborId: neighborId,
+              shiftId: shiftId,
+              delta: -1,
+              notes: 'Corrección de presencia al auditar',
+            );
+          } else if (newStatus == AttendanceStatus.presente &&
               isSubstitute &&
               !isAlreadyImpacted) {
             final neighborResult = await txn.query(
@@ -391,7 +448,8 @@ class ShiftRepositoryImpl implements IShiftRepository {
                 'reason': reason,
               });
             }
-          } else if (status == AttendanceStatus.falta && !isAlreadyImpacted) {
+          } else if (newStatus == AttendanceStatus.falta &&
+              !isAlreadyImpacted) {
             AppLogger.create('LEDGER', 'Penalizing absence for $neighborId');
             await txn.insert('balance_ledger_records', {
               'id': const Uuid().v4(),
@@ -404,7 +462,7 @@ class ShiftRepositoryImpl implements IShiftRepository {
 
           await txn.update(
             'shift_assignments',
-            {'attendance_status': status.value, 'balance_impacted': 1},
+            {'attendance_status': newStatus.value, 'balance_impacted': 1},
             where: 'scheduled_shift_id = ? AND neighbor_id = ?',
             whereArgs: [shiftId, neighborId],
           );
@@ -418,11 +476,30 @@ class ShiftRepositoryImpl implements IShiftRepository {
           where: 'id = ?',
           whereArgs: [shiftId],
         );
+        return null;
       });
+      if (failure != null) return Left(failure);
       return const Right(null);
     } catch (e) {
       return Left(DatabaseFailure(e.toString()));
     }
+  }
+
+  Future<void> _insertLedgerCorrection(
+    DatabaseExecutor db, {
+    required String neighborId,
+    required String shiftId,
+    required int delta,
+    required String notes,
+  }) async {
+    await db.insert('balance_ledger_records', {
+      'id': const Uuid().v4(),
+      'neighbor_id': neighborId,
+      'scheduled_shift_id': shiftId,
+      'delta': delta,
+      'reason': LedgerReason.ajusteManualAdmin.value,
+      'notes': notes,
+    });
   }
 
   OperationalProfile _effectiveProfile(
@@ -627,6 +704,18 @@ class ShiftRepositoryImpl implements IShiftRepository {
         ],
       );
     }
+    final today = _dateOnly(now());
+    if (primary.date.isBefore(today)) {
+      return AssignmentChangeEvaluation(
+        request: request,
+        violations: const [
+          RuleViolation.hard(
+            RuleViolationCode.pastShiftLocked,
+            'Los turnos pasados deben auditarse; no se pueden replanificar.',
+          ),
+        ],
+      );
+    }
 
     _ShiftContext? target;
     if (request.targetShiftId != null) {
@@ -649,6 +738,17 @@ class ShiftRepositoryImpl implements IShiftRepository {
             RuleViolation.hard(
               RuleViolationCode.shiftAudited,
               'El turno destino ya está auditado.',
+            ),
+          ],
+        );
+      }
+      if (target.date.isBefore(today)) {
+        return AssignmentChangeEvaluation(
+          request: request,
+          violations: const [
+            RuleViolation.hard(
+              RuleViolationCode.pastShiftLocked,
+              'El turno destino es pasado y debe auditarse.',
             ),
           ],
         );
@@ -863,6 +963,18 @@ class ShiftRepositoryImpl implements IShiftRepository {
         targetAssignment.neighborId,
       );
       if (targetNeighborRow != null) {
+        if ((targetNeighborRow['is_active'] as int? ?? 0) != 1) {
+          violations.add(
+            RuleViolation.hard(
+              RuleViolationCode.neighborInactive,
+              '${_neighborName(targetNeighborRow)} está inactivo; reactívalo antes de intercambiarlo.',
+            ),
+          );
+          return AssignmentChangeEvaluation(
+            request: request,
+            violations: violations,
+          );
+        }
         await _checkNeighborAvailability(
           db: db,
           neighborId: targetAssignment.neighborId,
@@ -900,6 +1012,7 @@ class ShiftRepositoryImpl implements IShiftRepository {
       shift: primary,
       assignments: primaryResult,
       allowUnderQuota: allowUnderQuota,
+      isAdd: request.type == AssignmentChangeType.add,
       violations: violations,
     );
 
@@ -919,6 +1032,7 @@ class ShiftRepositoryImpl implements IShiftRepository {
         shift: target,
         assignments: targetResult,
         allowUnderQuota: allowUnderQuota,
+        isAdd: false,
         violations: violations,
       );
     }
@@ -1159,28 +1273,33 @@ class ShiftRepositoryImpl implements IShiftRepository {
       [neighborId, ...excludedShiftIds],
     );
 
+    var hasSameDayConflict = false;
+    int? closestRestDifference;
     for (final row in rows) {
       final date = DateTime.parse(row['date'] as String);
       final difference = _dayDifference(date, targetDate).abs();
       if (difference == 0) {
-        violations.add(
-          RuleViolation.hard(
-            RuleViolationCode.sameDayConflict,
-            '$label ya tiene otro turno el mismo día.',
-          ),
-        );
-        return;
+        hasSameDayConflict = true;
+      } else if (difference <= minDays) {
+        closestRestDifference ??= difference;
       }
-      if (difference <= minDays) {
-        violations.add(
-          RuleViolation.soft(
-            RuleViolationCode.restPeriod,
-            '$label no cumple el descanso mínimo de $minDays días '
-            '(quedaría a $difference).',
-          ),
-        );
-        return;
-      }
+    }
+
+    if (hasSameDayConflict) {
+      violations.add(
+        RuleViolation.hard(
+          RuleViolationCode.sameDayConflict,
+          '$label ya tiene otro turno el mismo día.',
+        ),
+      );
+    } else if (closestRestDifference != null) {
+      violations.add(
+        RuleViolation.soft(
+          RuleViolationCode.restPeriod,
+          '$label no cumple el descanso mínimo de $minDays días '
+          '(quedaría a $closestRestDifference).',
+        ),
+      );
     }
   }
 
@@ -1193,7 +1312,7 @@ class ShiftRepositoryImpl implements IShiftRepository {
     final isWoman = neighborRow['gender'] == Gender.female.value;
     if (template.allowedGender == AllowedGenderPolicy.femaleOnly && !isWoman) {
       violations.add(
-        RuleViolation.soft(
+        RuleViolation.hard(
           RuleViolationCode.genderPolicy,
           '$label no puede entrar en un turno de solo mujeres.',
         ),
@@ -1205,6 +1324,7 @@ class ShiftRepositoryImpl implements IShiftRepository {
     required _ShiftContext shift,
     required List<_AssignmentSnapshot> assignments,
     required bool allowUnderQuota,
+    required bool isAdd,
     required List<RuleViolation> violations,
   }) {
     final effective = assignments
@@ -1225,33 +1345,23 @@ class ShiftRepositoryImpl implements IShiftRepository {
           '(${effective.length}/${shift.targetQuota}).',
         ),
       );
-    } else if (effective.length < shift.targetQuota) {
+      return;
+    }
+
+    // Adding a person never worsens coverage: it must not require an override
+    // just because the shift remains under quota or active minimum.
+    if (isAdd) return;
+
+    if (effective.length < shift.targetQuota ||
+        activeCount < shift.minActiveProfiles) {
       if (!allowUnderQuota) {
         violations.add(
-          RuleViolation.soft(
+          RuleViolation.hard(
             RuleViolationCode.underQuotaNotAllowed,
             'La configuración no permite dejar ${shift.templateName} con déficit.',
           ),
         );
-      } else {
-        violations.add(
-          RuleViolation.soft(
-            RuleViolationCode.targetQuota,
-            '${shift.templateName} queda con déficit '
-            '(${effective.length}/${shift.targetQuota}).',
-          ),
-        );
       }
-    }
-
-    if (activeCount < shift.minActiveProfiles) {
-      violations.add(
-        RuleViolation.soft(
-          RuleViolationCode.minActiveProfiles,
-          '${shift.templateName} queda por debajo del mínimo de activos '
-          '($activeCount/${shift.minActiveProfiles}).',
-        ),
-      );
     }
   }
 
@@ -1264,6 +1374,9 @@ class ShiftRepositoryImpl implements IShiftRepository {
     return utcB.difference(utcA).inDays;
   }
 
+  DateTime _dateOnly(DateTime date) =>
+      DateTime(date.year, date.month, date.day);
+
   // Helpers
   Future<List<ShiftAssignmentEntity>> _getAssignmentsForShift(
     Database db,
@@ -1275,6 +1388,7 @@ class ShiftRepositoryImpl implements IShiftRepository {
       FROM shift_assignments a
       JOIN neighbors n ON a.neighbor_id = n.id
       WHERE a.scheduled_shift_id = ?
+      ORDER BY n.full_name COLLATE NOCASE
     ''',
       [shiftId],
     );
@@ -1314,6 +1428,8 @@ class _ShiftContext {
   final AllowedGenderPolicy allowedGender;
   final int targetQuota;
   final int minActiveProfiles;
+  final String startTime;
+  final String endTime;
 
   const _ShiftContext({
     required this.id,
@@ -1324,6 +1440,8 @@ class _ShiftContext {
     required this.allowedGender,
     required this.targetQuota,
     required this.minActiveProfiles,
+    required this.startTime,
+    required this.endTime,
   });
 
   bool get isAudited => status == ShiftStatus.auditado;
@@ -1331,6 +1449,41 @@ class _ShiftContext {
   Map<String, Object?> get templateMap => {
     'allowed_gender': allowedGender.value,
   };
+
+  DateTime get startsAt {
+    final parts = startTime.split(':');
+    return DateTime(
+      date.year,
+      date.month,
+      date.day,
+      int.tryParse(parts.first) ?? 0,
+      parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0,
+    );
+  }
+
+  DateTime get endsAt {
+    final parts = endTime.split(':');
+    final start = startsAt;
+    final end = DateTime(
+      date.year,
+      date.month,
+      date.day,
+      int.tryParse(parts.first) ?? 0,
+      parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0,
+    );
+    if (!end.isAfter(start)) {
+      return DateTime(
+        date.year,
+        date.month,
+        date.day + 1,
+        int.tryParse(parts.first) ?? 0,
+        parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0,
+      );
+    }
+    return end;
+  }
+
+  bool hasEnded(DateTime clock) => !clock.isBefore(endsAt);
 
   factory _ShiftContext.fromRow(Map<String, Object?> row) {
     return _ShiftContext(
@@ -1344,6 +1497,8 @@ class _ShiftContext {
       ),
       targetQuota: row['target_quota'] as int,
       minActiveProfiles: row['min_active_profiles'] as int,
+      startTime: row['start_time'] as String,
+      endTime: row['end_time'] as String,
     );
   }
 }

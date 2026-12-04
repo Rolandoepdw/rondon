@@ -164,6 +164,41 @@ class ScheduledShiftEntity extends Equatable {
 
   bool get isCoverageDeficit => isUnderQuota || !meetsSecurityRequirements;
 
+  DateTime get startsAt {
+    final parts = (template?.startTime ?? '00:00').split(':');
+    return DateTime(
+      date.year,
+      date.month,
+      date.day,
+      int.tryParse(parts.first) ?? 0,
+      parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0,
+    );
+  }
+
+  DateTime get endsAt {
+    final parts = (template?.endTime ?? '00:00').split(':');
+    final start = startsAt;
+    final end = DateTime(
+      date.year,
+      date.month,
+      date.day,
+      int.tryParse(parts.first) ?? 0,
+      parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0,
+    );
+    if (!end.isAfter(start)) {
+      return DateTime(
+        date.year,
+        date.month,
+        date.day + 1,
+        int.tryParse(parts.first) ?? 0,
+        parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0,
+      );
+    }
+    return end;
+  }
+
+  bool hasEnded(DateTime now) => !now.isBefore(endsAt);
+
   factory ScheduledShiftEntity.fromMap(
     Map<String, dynamic> map, {
     ShiftTemplateEntity? template,

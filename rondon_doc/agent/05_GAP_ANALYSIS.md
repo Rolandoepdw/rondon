@@ -63,7 +63,100 @@ this iteration, `P1` next, `P2` later.
   and seed; keep UTC date differences for comparisons.
 - **Tests:** seed and schedule tests now pass with the fixed anchor.
 
+## External review triage (2026-12-04)
+
+The review in `rondon_doc/revisions/00..09` was done without this workbench. It
+found real defects. The response is in `revisions/09_RESPUESTA_AGENTE.md`.
+
+| Review ID | Status after this pass | Note |
+| :--- | :--- | :--- |
+| R-01 | FIXED | Same-day hard no longer hidden by soft rest. |
+| R-02 | FIXED | `updateNeighbor` does not write balance. |
+| R-03 | FIXED | Substitution validates resulting quota/active minimum. |
+| R-04 | FIXED | Desktop DB in AppData; tests use temp path. |
+| R-05 | FIXED | Full audit map required. |
+| R-06 | FIXED | Compensating ledger entry on status reversal. |
+| R-07 | FIXED | Audit after `ends_at`. |
+| R-08 | DEFERRED | Template snapshot/versioning is a P1 model change. |
+| R-09 | FIXED | `allow_under_quota` changes the decision. |
+| R-10 | FIXED | Add to deficit does not require override. |
+| R-11 | DEFERRED | Hourly interval overlap is a P1 model change. |
+| R-12 | FIXED | No 45-day dashboard cutoff. |
+| R-13 | FIXED | Seed derives status from coverage; invariant test added. |
+| R-14 | FIXED | Gender is hard in all paths. |
+| R-15/R-35 | FIXED | Past shifts cannot be replanned. |
+| R-16 | FIXED | Substitute-of-substitute blocked. |
+| R-17 | FIXED | `replacementShiftId` + request token. |
+| R-18 | FIXED | `_safeEmit`/`isClosed`. |
+| R-19 | FIXED | Request tokens for dashboard/range. |
+| R-20 | FIXED | Audit starts pending and blocks save. |
+| R-21 | DEFERRED | Reopen audit with compensation is P1. |
+| R-25 | FIXED | Seed is one transaction. |
+| R-26 | PARTIAL | v1→v2 fixed; v2→v3 consolidation still pending. |
+| R-27 | FIXED | Ledger update trigger adjusts both neighbors. |
+| R-28 | FIXED | UTC parse to local. |
+| R-29 | FIXED | Inactive target blocked in swap. |
+| R-31 | FIXED | Candidate errors propagate. |
+| R-33 | FIXED | Settings checks `Either` and reloads. |
+| R-34 | FIXED | Calendar selects first day on month change. |
+| R-38 | FIXED | Stable ordering for shifts/templates/assignments. |
+| R-39 | FIXED | New templates get next display order. |
+| R-43 | PARTIAL | Credit chip and copys; remaining copy debt. |
+
 ## P1 — next iteration
+
+### GAP-023 — Template snapshot / versioning (R-08)
+
+- **Status:** `DEFERRED`.
+- **Why:** Editing a template currently changes the interpretation of past
+  shifts. A snapshot per shift or versioned templates is required.
+- **Target:** decide between snapshot columns on `scheduled_shifts` and a
+  `shift_template_versions` table; migrate and read history from the snapshot.
+
+### GAP-024 — Hourly interval overlap (R-11)
+
+- **Status:** `DEFERRED`.
+- **Why:** The model compares dates, not `starts_at`/`ends_at`. With
+  `minDays = 0`, 22:00–02:00 and 00:00–04:00 can overlap.
+- **Target:** compute real intervals and forbid overlap regardless of day gap.
+
+### GAP-025 — Audit reopen (R-21)
+
+- **Status:** `DEFERRED`.
+- **Target:** reopen with compensating entries, reason and change log; then
+  re-audit.
+
+### GAP-026 — Neighbor delete UX (R-22)
+
+- **Status:** `DEFERRED`.
+- **Target:** “Dar de baja” (deactivate) as the primary action; hard delete only
+  when no history exists.
+
+### GAP-027 — Notification/EN_CURSO dead feature (R-23)
+
+- **Status:** `DEFERRED`.
+- **Target:** implement scheduler/permissions or remove the promise.
+
+### GAP-028 — Query batching (R-24)
+
+- **Status:** `PARTIAL`.
+- **Target:** batch shifts/assignments/templates and candidate queries; add
+  performance threshold.
+
+### GAP-029 — v2→v3 duplicate consolidation (R-26)
+
+- **Status:** `PARTIAL`.
+- **Target:** define merge policy for duplicate shifts and assignments.
+
+### GAP-030 — Change log visibility (R-40)
+
+- **Status:** `MISSING`.
+- **Target:** read API + history UI.
+
+### GAP-031 — Midnight reload and remaining UX (R-32/R-42/R-44/R-45)
+
+- **Status:** `PARTIAL`.
+- **Target:** clock/focus refresh, ledger error state, E.164, domain error copy.
 
 ### GAP-008 — Audit correction / reopen
 
@@ -149,5 +242,5 @@ this iteration, `P1` next, `P2` later.
 - [x] Deterministic `demoFull` seed covers all documented cases.
 - [x] Shared test helpers exist; new tests pass.
 - [x] `flutter analyze` clean.
-- [x] Full test suite green (39 tests).
+- [x] Full test suite green (55 tests).
 - [x] Windows build/run verified after the final commit.

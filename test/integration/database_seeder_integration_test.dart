@@ -1,25 +1,21 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:path/path.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:rondon/core/utils/database_seeder.dart';
 import 'package:rondon/core/utils/seed_scenario.dart';
 import 'package:rondon/database/app_database.dart';
 
+import '../support/db_harness.dart';
+
 void main() {
-  setUpAll(() {
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-  });
+  setUpAll(DbHarness.initFfi);
 
   late AppDatabase appDatabase;
   final anchor = DateTime(2026, 11, 1);
 
   setUp(() async {
+    await DbHarness.reset();
     appDatabase = AppDatabase.instance;
-    await appDatabase.close();
-    final dbPath = await getDatabasesPath();
-    await deleteDatabase(join(dbPath, 'rondon.db'));
   });
 
   tearDown(() async {
@@ -57,7 +53,7 @@ void main() {
       where: 'status = ?',
       whereArgs: ['DEFICIT_OPERATIVO'],
     );
-    expect(deficits.length, 2);
+    expect(deficits.length, 1);
 
     final n002 = await _balance(db, 'n-002');
     final n009 = await _balance(db, 'n-009');
@@ -132,6 +128,44 @@ void main() {
     );
     expect(minDays.single['value'], '3');
     expect(underQuota.single['value'], '1');
+  });
+
+  test('every seed status matches its derived coverage', () async {
+    for (final scenario in [
+      SeedScenario.demoFull,
+      SeedScenario.edgeRest,
+      SeedScenario.edgeGender,
+      SeedScenario.edgeDeficit,
+      SeedScenario.edgeAudit,
+    ]) {
+      await DatabaseSeeder.load(scenario, anchor: anchor);
+      final db = await appDatabase.database;
+      final rows = await db.rawQuery('''
+        SELECT s.id, s.status, t.target_quota, t.min_active_profiles,
+          (SELECT COUNT(*) FROM shift_assignments a
+           WHERE a.scheduled_shift_id = s.id AND a.attendance_status != 'FALTA') AS effective,
+          (SELECT COUNT(*) FROM shift_assignments a
+           WHERE a.scheduled_shift_id = s.id AND a.attendance_status != 'FALTA'
+             AND a.effective_operational_profile = 'ACTIVE') AS active
+        FROM scheduled_shifts s
+        JOIN shift_templates t ON s.shift_template_id = t.id
+      ''');
+      for (final row in rows) {
+        if (row['status'] == 'AUDITADO') continue;
+        final effective = row['effective'] as int;
+        final active = row['active'] as int;
+        final quota = row['target_quota'] as int;
+        final minActive = row['min_active_profiles'] as int;
+        final expected = effective >= quota && active >= minActive
+            ? 'PLANIFICADO'
+            : 'DEFICIT_OPERATIVO';
+        expect(
+          row['status'],
+          expected,
+          reason: '${scenario.name} ${row['id']} status vs coverage',
+        );
+      }
+    }
   });
 }
 

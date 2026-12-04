@@ -5,6 +5,7 @@ enum AssignmentChangeType { add, remove, move, swap }
 enum RuleViolationCode {
   shiftNotFound,
   shiftAudited,
+  pastShiftLocked,
   neighborNotFound,
   neighborInactive,
   assignmentNotFound,

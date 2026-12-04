@@ -161,6 +161,11 @@ class _CalendarPageState extends State<CalendarPage> {
             },
             onPageChanged: (focusedDay) {
               _focusedDay = focusedDay;
+              if (!_isSameMonth(_selectedDay, focusedDay)) {
+                setState(() {
+                  _selectedDay = DateTime(focusedDay.year, focusedDay.month, 1);
+                });
+              }
               _loadMonth(focusedDay);
             },
             calendarStyle: CalendarStyle(
@@ -339,7 +344,9 @@ class _CalendarPageState extends State<CalendarPage> {
                           ),
                         )
                       : null,
-                  onAdjust: shift.status == ShiftStatus.auditado
+                  onAdjust:
+                      shift.status == ShiftStatus.auditado ||
+                          _isPast(shift.date)
                       ? null
                       : () => context.showThemedBottomSheet(
                           child: ShiftEditorSheet(shift: shift),
@@ -353,10 +360,20 @@ class _CalendarPageState extends State<CalendarPage> {
     );
   }
 
+  bool _isSameMonth(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month;
+
+  bool _isPast(DateTime date) {
+    final now = DateTime.now();
+    return date.isBefore(DateTime(now.year, now.month, now.day));
+  }
+
   bool _canAudit(ScheduledShiftEntity shift) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    return !shift.date.isAfter(today) && shift.status != ShiftStatus.auditado;
+    return !shift.date.isAfter(today) &&
+        shift.hasEnded(now) &&
+        shift.status != ShiftStatus.auditado;
   }
 
   List<ScheduledShiftEntity> _eventsForDay(

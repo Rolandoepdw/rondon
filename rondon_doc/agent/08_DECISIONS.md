@@ -4,15 +4,15 @@
 
 ### D-001 — Soft rules are overrideable with reason and log
 
-- **Status:** provisional, pending operator confirmation.
-- **Decision:** The operator may override rest, gender, security, quota and
-  under-quota policy after seeing a warning and entering a reason. Hard data
-  invariants cannot be overridden.
+- **Status:** accepted with the scope narrowed by `D-011` and `D-016`.
+- **Decision:** The operator may override **rest** and **over-quota** after seeing
+  a warning and entering a reason. Gender, audited shifts, past shifts, same-day
+  double booking, partial audits and audited attendance are hard invariants.
 - **Why:** The day-15/day-18 swap may violate the rest buffer by one day. A
   strict block would make the requested workflow impossible. The operator is the
-  accountable decision-maker.
-- **Consequences:** UI must show warnings; `schedule_change_log` stores reason and
-  violations; tests must prove hard rules still block.
+  accountable decision-maker for rest/quota, not for gender or data integrity.
+- **Consequences:** UI shows warnings; `schedule_change_log` stores reason and
+  violations; tests prove hard rules still block.
 
 ### D-002 — Shift date is the start date
 
@@ -94,16 +94,87 @@
 - **Consequences:** The UI labels the replacement sheet as the absence path and
   the editor as the planning path.
 
+### D-011 — Gender policy is hard
+
+- **Status:** accepted after external review.
+- **Decision:** `FEMALE_ONLY` rejects men in planner, substitution and manual
+  editor. There is no override.
+- **Why:** The same rule was hard in two paths and soft in the editor. A policy
+  that can be bypassed with a text reason is not a policy.
+- **Consequences:** The editor blocks with `genderPolicy`; docs list it as
+  `R-HARD-11`.
+
+### D-012 — Audit after the shift ends
+
+- **Status:** accepted after external review.
+- **Decision:** A shift is audit-able only after `ends_at`; a shift crossing
+  midnight ends on the next calendar day. The repository clock is injectable.
+- **Why:** Auditing at 10:00 a shift that starts at 22:00 records an absence
+  before it exists.
+- **Consequences:** UI hides “Auditar” until `hasEnded`; tests use a fixed clock.
+
+### D-013 — Past shifts are audited, not replanned
+
+- **Status:** accepted after external review.
+- **Decision:** `add/remove/move/swap` and absence substitution are blocked on
+  past shifts. The operator audits instead.
+- **Why:** Removing a person from a past shift could erase an absence without a
+  ledger penalty.
+- **Consequences:** `R-HARD-12`; a correction flow/reopen is the P1 path.
+
+### D-014 — `balance` is owned by the ledger
+
+- **Status:** accepted after external review.
+- **Decision:** `updateNeighbor` never writes `balance`; only ledger triggers do.
+- **Why:** A stale form entity could overwrite a newer balance.
+- **Consequences:** Edit tests assert `balance == SUM(delta)` after editing.
+
+### D-015 — Desktop data lives outside `.dart_tool`
+
+- **Status:** accepted after external review.
+- **Decision:** Windows uses `%APPDATA%/Rondon`, macOS Application Support,
+  Linux XDG data. A legacy database is copied once from the old `.dart_tool`
+  location when possible.
+- **Why:** `flutter clean` and test resets must not delete community history.
+- **Consequences:** Tests inject a temporary path through `AppDatabase.databasePathOverride`.
+
+### D-016 — Under-quota is hard or allowed, never a fake exception
+
+- **Status:** accepted after external review.
+- **Decision:** `allow_under_quota = 0` makes under-quota/below-minimum a hard
+  block. `= 1` allows it without an override reason. Adding a person never
+  requires an override for remaining under quota.
+- **Why:** The setting previously changed the message but not the decision.
+- **Consequences:** Tests cover `allow 0/1` and add-to-deficit.
+
+### D-017 — Immutable history and interval overlap are P1 model changes
+
+- **Status:** deferred.
+- **Decision:** R-08 (template snapshot) and R-11 (hourly interval overlap)
+  require a schema/model decision and are not patched in this pass.
+- **Why:** Adding snapshot columns or a time-interval model changes the data
+  contract and needs migration tests.
+- **Consequences:** Recorded in `05_GAP_ANALYSIS.md`; do not treat as fixed.
+
+### D-018 — `add` over-quota is soft; `move` to a full shift is hard
+
+- **Status:** accepted.
+- **Decision:** `add` can overfill with an explicit override; `move` targets a
+  vacancy and is rejected if the target is full.
+- **Why:** The operations have different intent. `add` is “bring one more”;
+  `move` is “put this person in the empty slot”.
+- **Consequences:** Documented; not an inconsistency.
+
 ## Open questions for the operator
 
-1. **Override scope:** Confirm D-001. Should gender/security also be
-   overrideable, or only rest/quota? Current target allows all soft rules with a
-   reason.
-2. **Audit reopen:** Is reopening an audited shift required in the next
-   iteration, or is “contact support / edit DB” acceptable for now?
-3. **Swap substitutes:** Should a substitute be swappable later, or should the
-   operator first convert them to titular? Current decision blocks it.
-4. **Seed entry point:** Should scenarios be available in Settings (operator
-   facing) or only in debug/tests?
-5. **Change log visibility:** Is a full change-history screen required, or is a
-   compact “last changes” section in the shift editor enough?
+1. **Template history:** should editing a template affect only future shifts
+   (snapshot/versions) or should the operator accept that history is
+   reinterpreted? Current code reinterprets; `D-017` defers the fix.
+2. **Audit reopen:** is reopening an audited shift required in the next
+   iteration? Current code is terminal; `GAP-025` proposes compensating entries.
+3. **Interval rest:** should `minDays = 0` be allowed at all? If yes, we need
+   hourly overlap checks (`GAP-024`).
+4. **Change log visibility:** full history screen or compact last-changes section
+   in the shift editor? `GAP-030`.
+5. **Product scope:** holidays/no-patrol nights, backup/export and hard delete of
+   shifts remain outside the current slice.

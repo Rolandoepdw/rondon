@@ -28,7 +28,7 @@ extension SeedScenarioX on SeedScenario {
   String get description {
     switch (this) {
       case SeedScenario.demoFull:
-        return '24 vecinos, cuadrillas, turnos pasados y futuros, audiencias, déficit y casos de intercambio.';
+        return '30 vecinos, cuadrillas, turnos pasados y futuros, audiencias, déficit y casos de intercambio.';
       case SeedScenario.edgeRest:
         return 'Fechas en el borde del descanso mínimo y una falta que libera la fecha.';
       case SeedScenario.edgeGender:

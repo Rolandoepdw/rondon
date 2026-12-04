@@ -113,10 +113,16 @@ class _ShiftTemplateFormPageState extends State<ShiftTemplateFormPage> {
                           controller: _endController,
                           prefixIcon: Icons.logout,
                           hint: '02:00',
-                          validator: (v) =>
-                              _timePattern.hasMatch(v?.trim() ?? '')
-                              ? null
-                              : 'Usa HH:mm, por ejemplo 02:00',
+                          validator: (v) {
+                            final value = v?.trim() ?? '';
+                            if (!_timePattern.hasMatch(value)) {
+                              return 'Usa HH:mm, por ejemplo 02:00';
+                            }
+                            if (value == _startController.text.trim()) {
+                              return 'El fin debe ser distinto al inicio';
+                            }
+                            return null;
+                          },
                         ),
                       ),
                     ],

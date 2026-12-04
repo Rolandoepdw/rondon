@@ -96,8 +96,19 @@ class _SettingsPageState extends State<SettingsPage> {
                       subtitle: 'Si está desactivado, no se puede cerrar una vacante sin sustituto.',
                       value: _allowUnderQuota,
                       onChanged: (value) async {
-                        await _settingsRepo.setAllowUnderQuota(value);
+                        final result = await _settingsRepo.setAllowUnderQuota(
+                          value,
+                        );
                         if (!mounted) return;
+                        if (result.isLeft()) {
+                          _showWriteError(
+                            result.fold(
+                              (failure) => failure.message,
+                              (_) => '',
+                            ),
+                          );
+                          return;
+                        }
                         setState(() => _allowUnderQuota = value);
                       },
                     ),
@@ -177,12 +188,13 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  void _refreshAllCubits() {
+  Future<void> _refreshAllCubits() async {
     if (!mounted) return;
     context.read<NeighborsCubit>().loadNeighbors();
     context.read<BaseSquadsCubit>().loadBaseSquads();
     context.read<ShiftTemplatesCubit>().loadShiftTemplates();
     context.read<ShiftsCubit>().loadDashboard();
+    await _loadSettings();
   }
 
   void _showMinDaysDialog(BuildContext dialogContext) {
@@ -223,8 +235,14 @@ class _SettingsPageState extends State<SettingsPage> {
               );
               return;
             }
-            await _settingsRepo.setMinDaysBetweenShifts(value);
+            final result = await _settingsRepo.setMinDaysBetweenShifts(value);
             if (!mounted) return;
+            if (result.isLeft()) {
+              _showWriteError(
+                result.fold((failure) => failure.message, (_) => ''),
+              );
+              return;
+            }
             setState(() => _minDays = value);
             if (!dialogContext.mounted) return;
             Navigator.pop(dialogContext);
@@ -265,15 +283,29 @@ class _SettingsPageState extends State<SettingsPage> {
       final newTime =
           '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
       if (isMorning) {
-        await _settingsRepo.setMorningNotificationTime(newTime);
+        final result = await _settingsRepo.setMorningNotificationTime(newTime);
         if (!mounted) return;
+        if (result.isLeft()) {
+          _showWriteError(result.fold((failure) => failure.message, (_) => ''));
+          return;
+        }
         setState(() => _morningTime = newTime);
       } else {
-        await _settingsRepo.setEveningNotificationTime(newTime);
+        final result = await _settingsRepo.setEveningNotificationTime(newTime);
         if (!mounted) return;
+        if (result.isLeft()) {
+          _showWriteError(result.fold((failure) => failure.message, (_) => ''));
+          return;
+        }
         setState(() => _eveningTime = newTime);
       }
     });
+  }
+
+  void _showWriteError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   void _showScenarioPicker(BuildContext sheetContext) {
@@ -360,7 +392,7 @@ class _SettingsPageState extends State<SettingsPage> {
           onPressed: () async {
             Navigator.pop(dialogContext);
             await action();
-            _refreshAllCubits();
+            await _refreshAllCubits();
             messenger.showSnackBar(SnackBar(content: Text('Listo: $title')));
           },
         ),

@@ -14,12 +14,17 @@ void main() {
   late AppDatabase appDatabase;
   late Database db;
   late ShiftRepositoryImpl repository;
+  late DateTime fakeNow;
 
   setUp(() async {
     await DbHarness.reset();
     appDatabase = AppDatabase.instance;
     db = await appDatabase.database;
-    repository = ShiftRepositoryImpl(appDatabase: appDatabase);
+    fakeNow = DateTime(2026, 11, 1);
+    repository = ShiftRepositoryImpl(
+      appDatabase: appDatabase,
+      now: () => fakeNow,
+    );
 
     await insertTemplate(db, 'tpl-1', quota: 1);
     await insertTemplate(db, 'tpl-2', quota: 1);
@@ -227,7 +232,7 @@ void main() {
     );
   });
 
-  test('surfaces the under-quota setting as a soft violation', () async {
+  test('blocks under-quota when the configuration forbids it', () async {
     await db.update(
       'app_settings',
       {'value': '0'},
@@ -245,9 +250,9 @@ void main() {
     );
 
     final evaluation = result.getOrElse(() => throw StateError('failure'));
-    expect(evaluation.hasHardViolation, false);
+    expect(evaluation.hasHardViolation, true);
     expect(
-      evaluation.softViolations.any(
+      evaluation.hardViolations.any(
         (v) => v.code == RuleViolationCode.underQuotaNotAllowed,
       ),
       true,
@@ -278,23 +283,10 @@ void main() {
       await insertShift(db, 'shift-a', '2026-11-15', 'tpl-1');
       await insertAssignment(db, 'a1', 'shift-a', 'n1');
 
-      final withoutOverride = await repository.changeAssignment(
-        const AssignmentChangeRequest.remove(
-          shiftId: 'shift-a',
-          neighborId: 'n1',
-        ),
-      );
-      expect(
-        withoutOverride.getOrElse(() => throw StateError('failure')).applied,
-        false,
-      );
-
       final result = await repository.changeAssignment(
         const AssignmentChangeRequest.remove(
           shiftId: 'shift-a',
           neighborId: 'n1',
-          allowOverride: true,
-          reason: 'Baja voluntaria antes de la ronda',
         ),
       );
       expect(result.getOrElse(() => throw StateError('failure')).applied, true);
@@ -385,6 +377,130 @@ void main() {
     expect(
       evaluated.evaluation.hardViolations.any(
         (v) => v.code == RuleViolationCode.substituteNotAllowed,
+      ),
+      true,
+    );
+  });
+
+  test('same-day hard conflict is not hidden behind a soft rest warning', () async {
+    await insertShift(db, 'shift-a', '2026-11-15', 'tpl-1');
+    await insertShift(db, 'shift-b', '2026-11-18', 'tpl-1');
+    await insertShift(db, 'shift-c', '2026-11-17', 'tpl-2');
+    await insertShift(db, 'shift-d', '2026-11-18', 'tpl-2');
+    await insertAssignment(db, 'a1', 'shift-a', 'n1');
+    await insertAssignment(db, 'b1', 'shift-b', 'n2');
+    // Insert the soft rest conflict first; the same-day hard conflict is later.
+    await insertAssignment(db, 'c1', 'shift-c', 'n1');
+    await insertAssignment(db, 'd1', 'shift-d', 'n1');
+
+    final result = await repository.evaluateAssignmentChange(
+      const AssignmentChangeRequest.swap(
+        shiftId: 'shift-a',
+        neighborId: 'n1',
+        targetShiftId: 'shift-b',
+        targetNeighborId: 'n2',
+      ),
+    );
+
+    final evaluation = result.getOrElse(() => throw StateError('failure'));
+    expect(evaluation.hasHardViolation, true);
+    expect(
+      evaluation.hardViolations.any(
+        (v) => v.code == RuleViolationCode.sameDayConflict,
+      ),
+      true,
+    );
+  });
+
+  test(
+    'adding a person to a deficit shift does not require an override',
+    () async {
+      await insertShift(db, 'shift-a', '2026-11-15', 'tpl-1');
+      await db.update(
+        'shift_templates',
+        {'target_quota': 3},
+        where: 'id = ?',
+        whereArgs: ['tpl-1'],
+      );
+      await insertAssignment(db, 'a1', 'shift-a', 'n1');
+
+      final result = await repository.changeAssignment(
+        const AssignmentChangeRequest.add(shiftId: 'shift-a', neighborId: 'n2'),
+      );
+
+      expect(result.getOrElse(() => throw StateError('failure')).applied, true);
+      expect(await assignedNeighborIds(db, 'shift-a'), ['n1', 'n2']);
+    },
+  );
+
+  test('rejects planning changes on past shifts', () async {
+    await insertShift(db, 'shift-a', '2026-11-15', 'tpl-1');
+    await insertAssignment(db, 'a1', 'shift-a', 'n1');
+    fakeNow = DateTime(2026, 12, 1);
+
+    final result = await repository.changeAssignment(
+      const AssignmentChangeRequest.add(shiftId: 'shift-a', neighborId: 'n2'),
+    );
+
+    final evaluation = result.getOrElse(() => throw StateError('failure'));
+    expect(evaluation.applied, false);
+    expect(
+      evaluation.evaluation.hardViolations.any(
+        (v) => v.code == RuleViolationCode.pastShiftLocked,
+      ),
+      true,
+    );
+  });
+
+  test('rejects a man in a women-only shift even with override', () async {
+    await insertTemplate(db, 'tpl-women', quota: 1, policy: 'FEMALE_ONLY');
+    await insertShift(db, 'shift-women', '2026-11-15', 'tpl-women');
+
+    final result = await repository.changeAssignment(
+      const AssignmentChangeRequest.add(
+        shiftId: 'shift-women',
+        neighborId: 'n1',
+        allowOverride: true,
+        reason: 'No debería poder',
+      ),
+    );
+
+    final evaluation = result.getOrElse(() => throw StateError('failure'));
+    expect(evaluation.applied, false);
+    expect(
+      evaluation.evaluation.hardViolations.any(
+        (v) => v.code == RuleViolationCode.genderPolicy,
+      ),
+      true,
+    );
+  });
+
+  test('rejects swapping an inactive target neighbor', () async {
+    await insertShift(db, 'shift-a', '2026-11-15', 'tpl-1');
+    await insertShift(db, 'shift-b', '2026-11-18', 'tpl-1');
+    await insertAssignment(db, 'a1', 'shift-a', 'n1');
+    await insertAssignment(db, 'b1', 'shift-b', 'n2');
+    await db.update(
+      'neighbors',
+      {'is_active': 0},
+      where: 'id = ?',
+      whereArgs: ['n2'],
+    );
+
+    final result = await repository.evaluateAssignmentChange(
+      const AssignmentChangeRequest.swap(
+        shiftId: 'shift-a',
+        neighborId: 'n1',
+        targetShiftId: 'shift-b',
+        targetNeighborId: 'n2',
+      ),
+    );
+
+    final evaluation = result.getOrElse(() => throw StateError('failure'));
+    expect(evaluation.hasHardViolation, true);
+    expect(
+      evaluation.hardViolations.any(
+        (v) => v.code == RuleViolationCode.neighborInactive,
       ),
       true,
     );

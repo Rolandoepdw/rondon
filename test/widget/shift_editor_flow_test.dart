@@ -3,8 +3,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
-import 'package:path/path.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:rondon/core/theme/app_theme.dart';
 import 'package:rondon/core/theme/theme_context_ext.dart';
@@ -17,16 +15,16 @@ import 'package:rondon/features/shifts/presentation/cubit/shifts_cubit.dart';
 import 'package:rondon/features/shifts/presentation/widgets/shift_editor_sheet.dart';
 import 'package:rondon/injection_container.dart' as di;
 
+import '../support/db_harness.dart';
+
 void main() {
   late ScheduledShiftEntity shift;
 
   setUpAll(() async {
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
+    DbHarness.initFfi();
     await initializeDateFormatting('es_ES', null);
     Intl.defaultLocale = 'es_ES';
-    final dbPath = await getDatabasesPath();
-    await deleteDatabase(join(dbPath, 'rondon.db'));
+    await DbHarness.reset();
     await DatabaseSeeder.load(SeedScenario.demoFull, anchor: DateTime.now());
 
     final now = DateTime.now();

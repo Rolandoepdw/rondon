@@ -72,9 +72,12 @@ class NeighborRepositoryImpl implements INeighborRepository {
     try {
       final db = await appDatabase.database;
       AppLogger.update('NEIGHBORS', 'Updating neighbor ID: ${neighbor.id}');
+      // Balance is owned by the ledger triggers. Never write it from a form
+      // entity that may be stale.
+      final values = neighbor.toMap()..remove('balance');
       await db.update(
         'neighbors',
-        neighbor.toMap(),
+        values,
         where: 'id = ?',
         whereArgs: [neighbor.id],
       );
@@ -151,7 +154,7 @@ class NeighborRepositoryImpl implements INeighborRepository {
               delta: map['delta'] as int,
               reason: LedgerReason.fromString(map['reason'] as String),
               notes: map['notes'] as String?,
-              createdAt: DateTime.parse(map['created_at'] as String),
+              createdAt: _parseStoredUtcDate(map['created_at'] as String),
             ),
           )
           .toList();
@@ -159,5 +162,11 @@ class NeighborRepositoryImpl implements INeighborRepository {
     } catch (e) {
       return Left(DatabaseFailure(e.toString()));
     }
+  }
+
+  DateTime _parseStoredUtcDate(String raw) {
+    final normalized = raw.contains('T') ? raw : raw.replaceFirst(' ', 'T');
+    final withZone = normalized.endsWith('Z') ? normalized : '${normalized}Z';
+    return DateTime.parse(withZone).toLocal();
   }
 }

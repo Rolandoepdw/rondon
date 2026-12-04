@@ -18,17 +18,19 @@ tests.
 | `R-HARD-08` | A substitute assignment cannot be swapped/moved until regularized. | Target rule; prevents dangling `substitute_for_neighbor_id`. |
 | `R-HARD-09` | Ledger rows are immutable. Corrections are compensating entries. | Repository only inserts ledger rows. |
 | `R-HARD-10` | The planner never overwrites an existing `(date, template)` shift. | Unique index + fill-missing. |
+| `R-HARD-11` | Gender policy is hard: a man cannot enter `FEMALE_ONLY`, even with override. | Repository validation + planner filter. |
+| `R-HARD-12` | A past shift cannot be replanned; it must be audited. | Repository date guard. |
+| `R-HARD-13` | An audit requires a decision for every assignment and refuses `PENDIENTE`. | Repository full-map validation. |
+| `R-HARD-14` | Audit only after `ends_at`, including shifts that cross midnight. | Repository clock + UI button guard. |
+| `R-HARD-15` | A substitute cannot be substituted; regularize first. | Repository + UI guard. |
 
 ## 2. Soft policies (overrideable with reason)
 
 | ID | Rule | Default message |
 | :--- | :--- | :--- |
 | `R-SOFT-01` | Rest: `abs(targetDate - workedDate) > minDaysBetweenShifts`. | “No cumple el descanso mínimo de N días.” |
-| `R-SOFT-02` | Gender: `FEMALE_ONLY` only women; `MALE_ONLY` allows women as `SUPPORT`; `MIXED` all. | “No encaja con la política de género del turno.” |
-| `R-SOFT-03` | Minimum active profiles: `activeCount >= minActiveProfiles`. | “El turno queda por debajo del mínimo de activos.” |
-| `R-SOFT-04` | Target quota: assignments should equal `targetQuota`. | “El turno queda por encima/debajo del cupo.” |
-| `R-SOFT-05` | `allow_under_quota = 0` blocks leaving a shift under quota. | “La configuración no permite déficit.” |
-| `R-SOFT-06` | A person should not exceed a reasonable weekly load. | Not implemented; proposal only. |
+| `R-SOFT-02` | Target quota: assignments should equal `targetQuota`; over-quota is a soft warning. | “El turno queda por encima del cupo.” |
+| `R-SOFT-03` | A person should not exceed a reasonable weekly load. | Not implemented; proposal only. |
 
 ### Override contract
 
@@ -37,6 +39,8 @@ tests.
 - The operation is applied and logged in `schedule_change_log`.
 - Overrides never bypass hard invariants.
 - The UI must keep the warning visible on the affected shift/assignment.
+- Gender, audited shifts, past shifts, same-day double booking and audited
+  attendance are **not** overrideable.
 
 ### Override storage
 
@@ -98,10 +102,15 @@ logic, only for audit/UI.
   exclude `FALTA` rows.
 - A shift can be `AUDITADO` and still show a deficit badge if the final
   attendance did not cover quota/security.
-- Over-quota is a soft violation. The operator can keep an extra person if they
-  accept the warning.
-- Under-quota is a soft violation. If `allow_under_quota = 0`, the operation
-  still requires an explicit override instead of being silently blocked.
+- Over-quota is a soft violation. `add` can keep an extra person with an override.
+- Under-quota and below-minimum-active:
+  - `allow_under_quota = 0` → **hard** block.
+  - `allow_under_quota = 1` → allowed without override; the shift shows its
+    deficit.
+- Adding a person never requires an override for remaining under quota: it
+  improves or preserves coverage. It only warns if it exceeds quota.
+- `move` targets a vacancy; moving into a full shift is hard. `add` may overfill
+  with an explicit override. This is intentional (`D-018`).
 
 ## 7. Substitute and absence semantics
 
@@ -130,7 +139,13 @@ PLANIFICADO / REPLANIFICADO / DEFICIT_OPERATIVO
 ```
 
 - Audit is idempotent: repeating the same terminal action is a no-op.
-- Future dates cannot be audited.
+- Future dates cannot be audited, and today's shift cannot be audited before
+  `ends_at` (including shifts that cross midnight).
+- The audit map must contain a decision for every assignment; `PENDIENTE` is not
+  a valid audit decision.
+- Changing a penalized `FALTA` to `PRESENTE` inserts a compensating `+1`
+  `AJUSTE_MANUAL_ADMIN`; the reverse inserts `-1`. The audit never edits the
+  original ledger row.
 - Reopening must not delete or edit ledger rows.
 - The ledger must remain explainable: original movement + compensating movement.
 
@@ -168,12 +183,14 @@ log (it has its own ledger history). Reopen audit does.
 | Resulting quota | Soft | all |
 | Under-quota setting | Soft | remove/swap/move out |
 
-## 11. Open policy question
+## 11. Override scope decision
 
-`D-001` decides whether soft rules can be overridden. The current target assumes
-**yes, with reason and log**, because the operator must be able to handle the
-day-15/day-18 swap even when it breaks the rest buffer by one day. Confirm with
-the operator before changing this to “hard block”.
+`D-001` was narrowed after the external review: **rest** and **over-quota** are
+overrideable with a reason and log. **Gender, audited shifts, past shifts,
+same-day double booking, partial audits and audited attendance are hard.**
+
+This is the current behaviour. If the operator later wants gender to be
+overrideable, change `D-011`, `R-HARD-11`, the repository and the tests together.
 
 ## 12. Edge case catalogue
 
@@ -188,9 +205,9 @@ the operator before changing this to “hard block”.
 | `E-07` | Template quota/gender/min-active edited after generation. | Existing shifts revalidated or warned. | GAP-011 |
 | `E-08` | Change on an audited shift. | Hard block until reopen. | DONE |
 | `E-09` | Swap/move a substitute. | Hard block; regularize first. | DONE |
-| `E-10` | Man proposed for `FEMALE_ONLY`. | Soft gender warning; override path. | DONE |
+| `E-10` | Man proposed for `FEMALE_ONLY`. | Hard block, even with override. | DONE |
 | `E-11` | Move into a full shift. | Hard block; use add for over-quota. | DONE |
-| `E-12` | Remove below quota with `allow_under_quota = 0`. | Soft under-quota warning; override path. | DONE |
+| `E-12` | Remove below quota with `allow_under_quota = 0`. | Hard block. With `1`, allowed. | DONE |
 | `E-13` | Add over quota. | Soft quota warning; override path. | DONE |
 | `E-14` | No active candidates for a shift. | `DEFICIT_OPERATIVO`, visible badge. | DONE |
 | `E-15` | No candidates at all. | Shift with zero assignments, deficit. | DONE |
@@ -199,8 +216,13 @@ the operator before changing this to “hard block”.
 | `E-18` | Clear data. | Operational data cleared; settings preserved. | DONE |
 | `E-19` | Delete neighbor with ledger/history. | DB `RESTRICT`; UI should guide deactivation. | PARTIAL |
 | `E-20` | Neighbor without phone. | WhatsApp individual action disabled. | DONE |
-| `E-21` | Audit a future shift. | Hard block. | DONE |
+| `E-21` | Audit a future shift or before `ends_at`. | Hard block; UI hides action. | DONE |
 | `E-22` | Audit an already-audited shift. | No-op, no double ledger. | DONE |
 | `E-23` | Repeat a substitution. | Hard block / no double penalty. | DONE |
 | `E-24` | Reload a seed scenario. | Same IDs and counts; no duplicates. | DONE |
 | `E-25` | Device loss / reinstall. | No backup; history lost. | GAP-015 |
+| `E-26` | Partial audit map. | Rejected; shift remains open. | DONE |
+| `E-27` | Penalized absence changed to present. | Compensating `+1`; balance corrected. | DONE |
+| `E-28` | Planning change on a past shift. | Hard block; audit first. | DONE |
+| `E-29` | Substitute of a substitute. | Hard block; regularize first. | DONE |
+| `E-30` | Inactive target in a swap. | Hard block. | DONE |

@@ -12,11 +12,11 @@ class DatabaseSeeder {
     DateTime? anchor,
     bool clear = true,
   }) async {
-    if (clear) await clearDatabase();
     final db = await AppDatabase.instance.database;
     final day = _dateOnly(anchor ?? DateTime.now());
 
     await db.transaction((txn) async {
+      if (clear) await _clearTables(txn);
       await _resetSettings(txn);
       switch (scenario) {
         case SeedScenario.demoFull:
@@ -41,15 +41,17 @@ class DatabaseSeeder {
   static Future<void> clearDatabase() async {
     final db = await AppDatabase.instance.database;
     AppLogger.delete('SEEDER', 'Clearing all database tables...');
-    await db.transaction((txn) async {
-      await txn.delete('schedule_change_log');
-      await txn.delete('balance_ledger_records');
-      await txn.delete('shift_assignments');
-      await txn.delete('scheduled_shifts');
-      await txn.delete('neighbors');
-      await txn.delete('base_squads');
-      await txn.delete('shift_templates');
-    });
+    await db.transaction(_clearTables);
+  }
+
+  static Future<void> _clearTables(Transaction txn) async {
+    await txn.delete('schedule_change_log');
+    await txn.delete('balance_ledger_records');
+    await txn.delete('shift_assignments');
+    await txn.delete('scheduled_shifts');
+    await txn.delete('neighbors');
+    await txn.delete('base_squads');
+    await txn.delete('shift_templates');
   }
 
   static Future<void> _resetSettings(Transaction txn) async {
@@ -898,11 +900,30 @@ class DatabaseSeeder {
     );
     final shiftId = _shiftId(spec.offset, spec.templateId);
 
+    var effectiveCount = 0;
+    var activeCount = 0;
+    for (final assignment in spec.assignments) {
+      final neighbor = neighborById[assignment.neighborId];
+      if (neighbor == null) {
+        throw StateError('Unknown neighbor ${assignment.neighborId}');
+      }
+      if (assignment.status == 'FALTA') continue;
+      effectiveCount++;
+      if (_effectiveProfile(template, neighbor) == OperationalProfile.active) {
+        activeCount++;
+      }
+    }
+    final status = spec.status == 'AUDITADO'
+        ? 'AUDITADO'
+        : effectiveCount >= template.quota && activeCount >= template.minActive
+        ? 'PLANIFICADO'
+        : 'DEFICIT_OPERATIVO';
+
     await txn.insert('scheduled_shifts', {
       'id': shiftId,
       'date': date,
       'shift_template_id': spec.templateId,
-      'status': spec.status,
+      'status': status,
     });
 
     for (final assignment in spec.assignments) {

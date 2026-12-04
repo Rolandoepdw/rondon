@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:path/path.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:rondon/core/error/failures.dart';
@@ -8,21 +7,23 @@ import 'package:rondon/features/neighbors/domain/entities/neighbor.dart';
 import 'package:rondon/features/shifts/data/repositories/shift_repository_impl.dart';
 import 'package:rondon/features/shifts/domain/entities/scheduled_shift.dart';
 
+import '../support/db_harness.dart';
+
 void main() {
-  setUpAll(() {
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-  });
+  setUpAll(DbHarness.initFfi);
 
   late AppDatabase appDatabase;
   late ShiftRepositoryImpl repository;
+  late DateTime fakeNow;
 
   setUp(() async {
+    await DbHarness.reset();
     appDatabase = AppDatabase.instance;
-    await appDatabase.close();
-    final dbPath = await getDatabasesPath();
-    await deleteDatabase(join(dbPath, 'rondon.db'));
-    repository = ShiftRepositoryImpl(appDatabase: appDatabase);
+    fakeNow = DateTime(2026, 11, 1);
+    repository = ShiftRepositoryImpl(
+      appDatabase: appDatabase,
+      now: () => fakeNow,
+    );
     await _seedScenario();
   });
 
@@ -56,6 +57,7 @@ void main() {
       expect(await _balance(db, 'original'), -1);
       expect(await _balance(db, 'substitute'), 0);
 
+      fakeNow = DateTime(2026, 11, 11, 5);
       final auditResult = await repository.auditShiftAttendance(
         shiftId: 'shift-1',
         attendanceMap: {
@@ -122,6 +124,73 @@ void main() {
     );
     expect(await _balance(db, 'original'), 0);
     expect(await _balance(db, 'substitute'), 0);
+  });
+
+  test('rejects a substitution that breaks the active minimum', () async {
+    final db = await appDatabase.database;
+    await db.update(
+      'shift_templates',
+      {'target_quota': 3, 'min_active_profiles': 2},
+      where: 'id = ?',
+      whereArgs: ['template-1'],
+    );
+    await db.update(
+      'neighbors',
+      {'operational_profile': 'SUPPORT'},
+      where: 'id = ?',
+      whereArgs: ['substitute'],
+    );
+    await db.insert('shift_assignments', {
+      'id': 'assignment-third',
+      'scheduled_shift_id': 'shift-1',
+      'neighbor_id': 'third',
+      'is_substitute': 0,
+      'attendance_status': 'PENDIENTE',
+      'effective_operational_profile': 'ACTIVE',
+      'balance_impacted': 0,
+    });
+    await db.update(
+      'app_settings',
+      {'value': '0'},
+      where: 'key = ?',
+      whereArgs: ['allow_under_quota'],
+    );
+
+    final result = await repository.executeSubstitution(
+      shiftId: 'shift-1',
+      originalNeighborId: 'original',
+      substituteNeighborId: 'substitute',
+      effectiveProfile: OperationalProfile.support,
+    );
+
+    expect(result.isLeft(), true);
+    expect(
+      result.fold(
+        (failure) => failure is UnderQuotaNotAllowedFailure,
+        (_) => false,
+      ),
+      true,
+    );
+    expect(await _balance(db, 'original'), 0);
+  });
+
+  test('rejects substituting a substitute', () async {
+    final db = await appDatabase.database;
+    await db.update(
+      'shift_assignments',
+      {'is_substitute': 1, 'substitute_for_neighbor_id': 'third'},
+      where: 'scheduled_shift_id = ? AND neighbor_id = ?',
+      whereArgs: ['shift-1', 'original'],
+    );
+
+    final result = await repository.executeSubstitution(
+      shiftId: 'shift-1',
+      originalNeighborId: 'original',
+      substituteNeighborId: 'substitute',
+      effectiveProfile: OperationalProfile.active,
+    );
+
+    expect(result.isLeft(), true);
   });
 
   test('leaving a shift uncovered respects the under-quota setting', () async {

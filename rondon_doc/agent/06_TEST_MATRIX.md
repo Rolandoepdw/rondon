@@ -20,9 +20,14 @@ SQLite file.
 | `T-LOG-01..03` | `test/integration/assignment_change_integration_test.dart` | change-log row, reason, violations, no ledger movement |
 | `T-SEED-02..08` | `test/integration/database_seeder_integration_test.dart` | deterministic `demoFull`, edge scenarios, empty reset |
 | `T-UI-01` | `test/widget/shift_editor_flow_test.dart` | editor opens, actions visible, swap picker reachable, no overflow |
-| `T-SUPPORT-01` | `test/support/*` | DB harness, fixtures, result helpers, scenario loader |
+| `T-SUPPORT-01` | `test/support/*` | DB harness with temp path, fixtures, result helpers, scenario loader |
+| `T-AUD-02` | `test/integration/audit_regression_integration_test.dart` | partial audit, early audit, absence→present compensation |
+| `T-LEDGER-02` | `test/integration/ledger_regression_integration_test.dart` | edit without balance overwrite, ledger update trigger |
+| `T-STATE-01` | `test/features/shifts/presentation/shifts_state_test.dart` | `replacementShiftId` + clearing candidates |
+| `T-DB-02` | `test/database/app_database_path_test.dart` | desktop DB path is outside `.dart_tool` |
+| `T-SEED-09` | `test/integration/database_seeder_integration_test.dart` | seed status matches derived coverage |
 
-Current suite: **39 tests**, `flutter analyze` clean.
+Current suite: **55 tests**, `flutter analyze` clean.
 
 ## Test layers
 
@@ -125,5 +130,5 @@ harness.
 - Every `T-SWAP-*`, `T-EDIT-*`, `T-OVR-*`, `T-LOG-*` has an automated test.
 - Seed scenarios are deterministic and asserted.
 - `flutter analyze` clean.
-- Full suite green, including the existing 39 tests.
+- Full suite green, including the existing 55 tests.
 - Manual Windows run of the swap flow succeeds.

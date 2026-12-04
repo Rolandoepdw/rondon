@@ -74,9 +74,9 @@ class ShiftsState extends Equatable {
       candidatesLoading: candidatesLoading ?? this.candidatesLoading,
       rangeStart: rangeStart ?? this.rangeStart,
       rangeEnd: rangeEnd ?? this.rangeEnd,
-      replacementShiftId: clearCandidates
-          ? null
-          : (replacementShiftId ?? this.replacementShiftId),
+      replacementShiftId:
+          replacementShiftId ??
+          (clearCandidates ? null : this.replacementShiftId),
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       successMessage: clearSuccess
           ? null
@@ -113,6 +113,9 @@ class ShiftsCubit extends Cubit<ShiftsState> {
   final AuditShiftAttendance auditShiftAttendance;
   final ExecuteSubstitution executeSubstitution;
   final GetReplacementCandidates getReplacementCandidates;
+  int _dashboardRequest = 0;
+  int _rangeRequest = 0;
+  int _replacementRequest = 0;
 
   ShiftsCubit({
     required this.repository,
@@ -123,16 +126,19 @@ class ShiftsCubit extends Cubit<ShiftsState> {
   }) : super(const ShiftsState());
 
   Future<void> loadDashboard() async {
+    final request = ++_dashboardRequest;
     emit(state.copyWith(dashboardLoading: true, clearError: true));
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final yesterday = DateTime(today.year, today.month, today.day - 1);
-    final historyStart = DateTime(today.year, today.month, today.day - 45);
+    // Do not hide old pending audits behind an arbitrary 45-day window.
+    final historyStart = DateTime(2000);
 
     final results = await Future.wait([
       repository.getShiftsByDateRange(today, today),
       repository.getShiftsByDateRange(historyStart, yesterday),
     ]);
+    if (request != _dashboardRequest || isClosed) return;
 
     final todayResult = results[0];
     final pastResult = results[1];
@@ -181,6 +187,7 @@ class ShiftsCubit extends Cubit<ShiftsState> {
   }
 
   Future<void> loadRange(DateTime start, DateTime end) async {
+    final request = ++_rangeRequest;
     emit(
       state.copyWith(
         rangeLoading: true,
@@ -191,6 +198,7 @@ class ShiftsCubit extends Cubit<ShiftsState> {
     );
 
     final result = await repository.getShiftsByDateRange(start, end);
+    if (request != _rangeRequest || isClosed) return;
     result.fold(
       (failure) => emit(
         state.copyWith(rangeLoading: false, errorMessage: failure.message),
@@ -269,6 +277,7 @@ class ShiftsCubit extends Cubit<ShiftsState> {
     required String shiftId,
     required String originalNeighborId,
   }) async {
+    final request = ++_replacementRequest;
     emit(
       state.copyWith(
         candidatesLoading: true,
@@ -283,6 +292,7 @@ class ShiftsCubit extends Cubit<ShiftsState> {
         originalNeighborId: originalNeighborId,
       ),
     );
+    if (request != _replacementRequest || isClosed) return;
 
     result.fold(
       (failure) => emit(
@@ -304,6 +314,16 @@ class ShiftsCubit extends Cubit<ShiftsState> {
     String? substituteNeighborId,
     required OperationalProfile effectiveProfile,
   }) async {
+    if (state.replacementShiftId != null &&
+        state.replacementShiftId != shiftId) {
+      emit(
+        state.copyWith(
+          errorMessage:
+              'Los candidatos pertenecen a otro turno. Vuelve a abrir la hoja.',
+        ),
+      );
+      return;
+    }
     emit(
       state.copyWith(
         candidatesLoading: true,

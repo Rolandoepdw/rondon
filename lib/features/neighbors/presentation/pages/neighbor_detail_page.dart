@@ -295,7 +295,7 @@ class _NeighborDetailPageState extends State<NeighborDetailPage> {
   }
 
   String _getSquadName(NeighborEntity neighbor) {
-    final state = context.read<BaseSquadsCubit>().state;
+    final state = context.watch<BaseSquadsCubit>().state;
     if (state is BaseSquadsLoaded && neighbor.baseSquadId != null) {
       final squad = state.squads.cast<BaseSquadEntity?>().firstWhere(
         (s) => s?.id == neighbor.baseSquadId,

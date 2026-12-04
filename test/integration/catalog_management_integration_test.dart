@@ -1,6 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:path/path.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:rondon/core/utils/database_seeder.dart';
 import 'package:rondon/database/app_database.dart';
@@ -10,11 +8,10 @@ import 'package:rondon/features/neighbors/domain/entities/base_squad.dart';
 import 'package:rondon/features/neighbors/domain/entities/neighbor.dart';
 import 'package:rondon/features/shifts/data/repositories/shift_template_repository_impl.dart';
 
+import '../support/db_harness.dart';
+
 void main() {
-  setUpAll(() {
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-  });
+  setUpAll(DbHarness.initFfi);
 
   late AppDatabase appDatabase;
   late BaseSquadRepositoryImpl squadRepository;
@@ -22,10 +19,8 @@ void main() {
   late ShiftTemplateRepositoryImpl templateRepository;
 
   setUp(() async {
+    await DbHarness.reset();
     appDatabase = AppDatabase.instance;
-    await appDatabase.close();
-    final dbPath = await getDatabasesPath();
-    await deleteDatabase(join(dbPath, 'rondon.db'));
     await DatabaseSeeder.seedDatabase();
     squadRepository = BaseSquadRepositoryImpl(appDatabase: appDatabase);
     neighborRepository = NeighborRepositoryImpl(appDatabase: appDatabase);

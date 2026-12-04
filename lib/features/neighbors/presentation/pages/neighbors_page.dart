@@ -135,6 +135,9 @@ class _NeighborsListTabState extends State<_NeighborsListTab> {
           final filtered = _applyFilter(state.neighbors);
           final activeCount = state.neighbors.where((n) => n.isActive).length;
           final debtCount = state.neighbors.where((n) => n.balance < 0).length;
+          final creditCount = state.neighbors
+              .where((n) => n.balance > 0)
+              .length;
 
           return Scaffold(
             backgroundColor: Colors.transparent,
@@ -184,6 +187,15 @@ class _NeighborsListTabState extends State<_NeighborsListTab> {
                             onTap: () =>
                                 setState(() => _filter = _NeighborFilter.debt),
                             color: AppColors.error,
+                          ),
+                          _FilterChip(
+                            label: 'Con crédito',
+                            count: creditCount,
+                            selected: _filter == _NeighborFilter.credit,
+                            onTap: () => setState(
+                              () => _filter = _NeighborFilter.credit,
+                            ),
+                            color: AppColors.success,
                           ),
                         ],
                       ),

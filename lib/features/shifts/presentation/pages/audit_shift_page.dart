@@ -29,10 +29,7 @@ class _AuditShiftPageState extends State<AuditShiftPage> {
     super.initState();
     _attendanceMap = {
       for (final assignment in widget.shift.assignments)
-        assignment.neighborId:
-            assignment.attendanceStatus == AttendanceStatus.pendiente
-            ? AttendanceStatus.presente
-            : assignment.attendanceStatus,
+        assignment.neighborId: assignment.attendanceStatus,
     };
     _notesController.text = widget.shift.notes ?? '';
   }
@@ -52,6 +49,9 @@ class _AuditShiftPageState extends State<AuditShiftPage> {
         .length;
     final absent = _attendanceMap.values
         .where((status) => status == AttendanceStatus.falta)
+        .length;
+    final pending = _attendanceMap.values
+        .where((status) => status == AttendanceStatus.pendiente)
         .length;
 
     return Scaffold(
@@ -114,7 +114,7 @@ class _AuditShiftPageState extends State<AuditShiftPage> {
                     ],
                   ),
                 ),
-                _buildFooter(context, present, absent),
+                _buildFooter(context, present, absent, pending),
               ],
             ),
           ),
@@ -224,7 +224,7 @@ class _AuditShiftPageState extends State<AuditShiftPage> {
     ShiftAssignmentEntity assignment,
   ) {
     final neighbor = assignment.neighbor;
-    final status = _attendanceMap[neighbor?.id] ?? AttendanceStatus.presente;
+    final status = _attendanceMap[neighbor?.id] ?? AttendanceStatus.pendiente;
     final impact = _calculateImpact(assignment, status);
     final name = neighbor?.fullName ?? 'Desconocido';
 
@@ -315,7 +315,12 @@ class _AuditShiftPageState extends State<AuditShiftPage> {
     );
   }
 
-  Widget _buildFooter(BuildContext context, int present, int absent) {
+  Widget _buildFooter(
+    BuildContext context,
+    int present,
+    int absent,
+    int pending,
+  ) {
     return Container(
       padding: const EdgeInsets.fromLTRB(
         AppSizes.lg,
@@ -331,15 +336,19 @@ class _AuditShiftPageState extends State<AuditShiftPage> {
         children: [
           Expanded(
             child: Text(
-              'Se cerrará con $present ${present == 1 ? 'presencia' : 'presencias'} y $absent ${absent == 1 ? 'falta' : 'faltas'}.',
-              style: context.textTheme.bodySmall,
+              pending > 0
+                  ? '$pending sin decidir. Marca presente o falta para cada persona.'
+                  : 'Se cerrará con $present ${present == 1 ? 'presencia' : 'presencias'} y $absent ${absent == 1 ? 'falta' : 'faltas'}.',
+              style: context.textTheme.bodySmall?.copyWith(
+                color: pending > 0 ? AppColors.warning : null,
+              ),
             ),
           ),
           const SizedBox(width: AppSizes.md),
           AppButton.primary(
             label: 'Guardar auditoría',
             icon: Icons.fact_check_outlined,
-            onPressed: () => _confirmAudit(context),
+            onPressed: pending > 0 ? null : () => _confirmAudit(context),
           ),
         ],
       ),
@@ -350,6 +359,7 @@ class _AuditShiftPageState extends State<AuditShiftPage> {
     ShiftAssignmentEntity assignment,
     AttendanceStatus status,
   ) {
+    if (status == AttendanceStatus.pendiente) return 0;
     if (status == AttendanceStatus.presente) {
       return assignment.isSubstitute && !assignment.balanceImpacted ? 1 : 0;
     }

@@ -85,15 +85,19 @@ pointers. Status values: `DONE`, `PARTIAL`, `MISSING`, `DEFERRED`.
 ### WF-PLAN-03 — Replace an absent neighbor
 
 - **Trigger:** tap a member chip → replacement sheet; or a deficit needs cover.
-- **Preconditions:** shift not audited; original assignment not already absent.
+- **Preconditions:** shift not audited; original assignment not already absent;
+  shift is today or future; original is not a substitute.
 - **Steps:** list eligible candidates (active, gender-compatible, rest, not
   already assigned); choose candidate or leave vacant.
 - **Ledger:** original receives `-1` immediately; substitute receives `+1` only
   at audit.
 - **Postconditions:** original `FALTA/balance_impacted=1`; substitute
-  `PENDIENTE`; shift `REPLANIFICADO` or `DEFICIT_OPERATIVO`.
+  `PENDIENTE`; shift `REPLANIFICADO` or `DEFICIT_OPERATIVO`. If
+  `allow_under_quota = 0`, the resulting shift must still meet quota and active
+  minimum.
 - **Failure modes:** under-quota disabled; substitute inside rest window; inactive;
-  wrong gender; already assigned; audited shift.
+  wrong gender; already assigned; audited shift; past shift; substitute of a
+  substitute.
 - **Current status:** `DONE`.
 - **Pointers:** `lib/features/shifts/presentation/widgets/replacement_bottom_sheet.dart`,
   `ShiftRepositoryImpl.executeSubstitution`.
@@ -103,8 +107,8 @@ pointers. Status values: `DONE`, `PARTIAL`, `MISSING`, `DEFERRED`.
 - **Example:** shift A on day 15 has neighbor X; shift B on day 18 has neighbor Y.
   X cannot work on 15, Y can. Operator swaps: Y goes to 15, X goes to 18.
 - **Trigger (target):** shift card → “Ajustar” → assignment → “Intercambiar”.
-- **Preconditions:** both shifts exist and are not audited; both assignments are
-  titulares (not substitutes); both neighbors active.
+- **Preconditions:** both shifts exist, are today/future, and are not audited;
+  both assignments are titulares (not substitutes); both neighbors active.
 - **Steps:**
   1. Operator selects source assignment and target assignment.
   2. App evaluates: hard duplicates, same-day conflict, rest for both after the
@@ -168,10 +172,11 @@ pointers. Status values: `DONE`, `PARTIAL`, `MISSING`, `DEFERRED`.
 ### WF-AUDIT-01 — Audit a shift
 
 - **Trigger:** Today/Calendar → Auditar.
-- **Preconditions:** shift date ≤ today; not already audited.
+- **Preconditions:** shift has ended (`ends_at`, including midnight crossing);
+  not already audited; every assignment has an explicit present/falta decision.
 - **Steps:** mark Present/Falta per person; notes; confirm.
 - **Ledger:** absence → `-1` once; substitute presence → `+1` once; titular
-  presence → no change.
+  presence → no change; reversing a penalized absence → compensating `+1`.
 - **Postconditions:** shift `AUDITADO`; `balance_impacted=1` per audited person;
   repeated audit is a no-op.
 - **Current status:** `DONE`.

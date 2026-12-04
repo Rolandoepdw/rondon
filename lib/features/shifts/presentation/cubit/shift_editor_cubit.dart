@@ -80,13 +80,13 @@ class ShiftEditorCubit extends Cubit<ShiftEditorState> {
   }) : super(const ShiftEditorState());
 
   Future<void> loadTargets(DateTime start, DateTime end) async {
-    emit(state.copyWith(loadingTargets: true, clearError: true));
+    _safeEmit(state.copyWith(loadingTargets: true, clearError: true));
     final result = await shiftRepository.getShiftsByDateRange(start, end);
     result.fold(
-      (failure) => emit(
+      (failure) => _safeEmit(
         state.copyWith(loadingTargets: false, errorMessage: failure.message),
       ),
-      (shifts) => emit(
+      (shifts) => _safeEmit(
         state.copyWith(
           loadingTargets: false,
           targets: shifts,
@@ -97,13 +97,13 @@ class ShiftEditorCubit extends Cubit<ShiftEditorState> {
   }
 
   Future<void> loadNeighbors() async {
-    emit(state.copyWith(loadingNeighbors: true, clearError: true));
+    _safeEmit(state.copyWith(loadingNeighbors: true, clearError: true));
     final result = await neighborRepository.getAllNeighbors(onlyActive: true);
     result.fold(
-      (failure) => emit(
+      (failure) => _safeEmit(
         state.copyWith(loadingNeighbors: false, errorMessage: failure.message),
       ),
-      (neighbors) => emit(
+      (neighbors) => _safeEmit(
         state.copyWith(
           loadingNeighbors: false,
           neighbors: neighbors,
@@ -114,7 +114,7 @@ class ShiftEditorCubit extends Cubit<ShiftEditorState> {
   }
 
   Future<void> evaluate(AssignmentChangeRequest request) async {
-    emit(
+    _safeEmit(
       state.copyWith(
         evaluating: true,
         clearEvaluation: true,
@@ -124,47 +124,43 @@ class ShiftEditorCubit extends Cubit<ShiftEditorState> {
     );
     final result = await shiftRepository.evaluateAssignmentChange(request);
     result.fold(
-      (failure) => emit(
+      (failure) => _safeEmit(
         state.copyWith(evaluating: false, errorMessage: failure.message),
       ),
       (evaluation) =>
-          emit(state.copyWith(evaluating: false, evaluation: evaluation)),
+          _safeEmit(state.copyWith(evaluating: false, evaluation: evaluation)),
     );
   }
 
   Future<void> apply(AssignmentChangeRequest request) async {
-    emit(state.copyWith(applying: true, applied: false, clearError: true));
+    _safeEmit(state.copyWith(applying: true, applied: false, clearError: true));
     final result = await shiftRepository.changeAssignment(request);
     result.fold(
-      (failure) =>
-          emit(state.copyWith(applying: false, errorMessage: failure.message)),
+      (failure) => _safeEmit(
+        state.copyWith(applying: false, errorMessage: failure.message),
+      ),
       (changeResult) {
-        if (changeResult.applied) {
-          emit(
-            state.copyWith(
-              applying: false,
-              applied: true,
-              evaluation: changeResult.evaluation,
-            ),
-          );
-        } else {
-          emit(
-            state.copyWith(
-              applying: false,
-              applied: false,
-              evaluation: changeResult.evaluation,
-            ),
-          );
-        }
+        _safeEmit(
+          state.copyWith(
+            applying: false,
+            applied: changeResult.applied,
+            evaluation: changeResult.evaluation,
+          ),
+        );
       },
     );
   }
 
   void resetPreview() {
-    emit(
+    _safeEmit(
       state.copyWith(clearEvaluation: true, clearError: true, applied: false),
     );
   }
 
-  void clearError() => emit(state.copyWith(clearError: true));
+  void clearError() => _safeEmit(state.copyWith(clearError: true));
+
+  void _safeEmit(ShiftEditorState next) {
+    if (isClosed) return;
+    emit(next);
+  }
 }

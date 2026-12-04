@@ -18,7 +18,7 @@ class BuildReminderMessage {
 Hola *${neighbor.fullName}*, te recordamos tu compromiso para la guardia comunitaria de seguridad:
 
 📅 *Fecha:* $dateStr
-⏰ *Horario:* ${shift.template?.startTime} a ${shift.template?.endTime} (${shift.template?.name})
+⏰ *Horario:* ${shift.template?.startTime ?? '--:--'} a ${shift.template?.endTime ?? '--:--'} (${shift.template?.name ?? 'Turno'})
 👥 *Tus compañeros de turno:* $companions
 📌 *Condición:* ${assignment.isSubstitute ? 'Refuerzo/Sustitución' : 'Titular'}
 
@@ -39,7 +39,7 @@ Por favor, confirma que estás listo respondiendo a este mensaje. En caso de fue
     return '''
 📢 *CRONOGRAMA DE GUARDIAS - $dateStr* 📢
 
-Estimados vecinos, compartimos las cuadrillas de seguridad asignadas para esta noche en el *${shift.template?.name}* (${shift.template?.startTime} a ${shift.template?.endTime}):
+Estimados vecinos, compartimos las cuadrillas de seguridad asignadas para esta noche en el *${shift.template?.name ?? 'turno'}* (${shift.template?.startTime ?? '--:--'} a ${shift.template?.endTime ?? '--:--'}):
 
 $listado
 

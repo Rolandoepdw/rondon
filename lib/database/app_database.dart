@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:rondon/core/utils/app_logger.dart';
@@ -6,6 +8,9 @@ class AppDatabase {
   static final AppDatabase instance = AppDatabase._init();
   static Database? _database;
   static Future<Database>? _initFuture;
+
+  /// Test seam. When set, the database opens at this exact path.
+  static String? databasePathOverride;
 
   AppDatabase._init();
 
@@ -17,7 +22,7 @@ class AppDatabase {
     if (_initFuture != null) return _initFuture!;
 
     // 3. Otherwise, start initialization and store the future
-    _initFuture = _initDB('rondon.db');
+    _initFuture = _initDB();
 
     try {
       _database = await _initFuture;
@@ -28,15 +33,14 @@ class AppDatabase {
     }
   }
 
-  Future<Database> _initDB(String filePath) async {
+  Future<Database> _initDB() async {
     try {
-      final dbPath = await getDatabasesPath();
-      final path = join(dbPath, filePath);
+      final path = databasePathOverride ?? await resolveDefaultDatabasePath();
       AppLogger.read('DATABASE', 'Connecting to database at: $path');
 
       return await openDatabase(
         path,
-        version: 4,
+        version: 5,
         onCreate: _createDB,
         onUpgrade: _onUpgrade,
         onConfigure: _onConfigure,
@@ -44,6 +48,58 @@ class AppDatabase {
     } catch (e) {
       AppLogger.error('DATABASE', 'Initialization failed', e);
       rethrow;
+    }
+  }
+
+  /// Desktop builds must not keep the only copy of the community history under
+  /// `.dart_tool` (which `flutter clean` deletes). Android/iOS keep using the
+  /// platform database directory.
+  static Future<String> resolveDefaultDatabasePath() async {
+    if (Platform.isWindows) {
+      final base = Platform.environment['APPDATA'] ?? Directory.current.path;
+      final directory = Directory(join(base, 'Rondon'));
+      await directory.create(recursive: true);
+      final target = join(directory.path, 'rondon.db');
+      await _migrateLegacyDesktopDatabase(target);
+      return target;
+    }
+    if (Platform.isMacOS) {
+      final home = Platform.environment['HOME'];
+      if (home != null) {
+        final directory = Directory(
+          join(home, 'Library', 'Application Support', 'Rondon'),
+        );
+        await directory.create(recursive: true);
+        final target = join(directory.path, 'rondon.db');
+        await _migrateLegacyDesktopDatabase(target);
+        return target;
+      }
+    }
+    if (Platform.isLinux) {
+      final base =
+          Platform.environment['XDG_DATA_HOME'] ??
+          join(Platform.environment['HOME'] ?? '', '.local', 'share');
+      final directory = Directory(join(base, 'rondon'));
+      await directory.create(recursive: true);
+      final target = join(directory.path, 'rondon.db');
+      await _migrateLegacyDesktopDatabase(target);
+      return target;
+    }
+    final databasesPath = await getDatabasesPath();
+    return join(databasesPath, 'rondon.db');
+  }
+
+  static Future<void> _migrateLegacyDesktopDatabase(String target) async {
+    try {
+      final targetFile = File(target);
+      if (targetFile.existsSync()) return;
+      final legacy = File(join(await getDatabasesPath(), 'rondon.db'));
+      if (legacy.existsSync()) {
+        await legacy.copy(target);
+        AppLogger.info('DATABASE', 'Migrated legacy database to $target');
+      }
+    } catch (e) {
+      AppLogger.error('DATABASE', 'Legacy database migration skipped', e);
     }
   }
 
@@ -64,6 +120,7 @@ class AppDatabase {
       await db.execute('DROP TABLE IF EXISTS neighbors');
       await db.execute('DROP TABLE IF EXISTS base_squads');
       await db.execute('DROP TABLE IF EXISTS shift_templates');
+      await db.execute('DROP TABLE IF EXISTS app_settings');
       await _createDB(db, newVersion);
       return;
     }
@@ -91,6 +148,26 @@ class AppDatabase {
         'Migrating schema to v4 (manual change log)',
       );
       await _createChangeLog(db);
+    }
+
+    if (oldVersion < 5) {
+      AppLogger.update(
+        'DATABASE',
+        'Migrating schema to v5 (ledger update trigger and indexes)',
+      );
+      await db.execute('DROP TRIGGER IF EXISTS trg_ledger_au');
+      await db.execute('''
+        CREATE TRIGGER trg_ledger_au AFTER UPDATE ON balance_ledger_records BEGIN
+          UPDATE neighbors SET balance = balance - OLD.delta WHERE id = OLD.neighbor_id;
+          UPDATE neighbors SET balance = balance + NEW.delta WHERE id = NEW.neighbor_id;
+        END;
+      ''');
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_ledger_neighbor ON balance_ledger_records(neighbor_id)',
+      );
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_ledger_shift ON balance_ledger_records(scheduled_shift_id)',
+      );
     }
   }
 
@@ -228,7 +305,8 @@ class AppDatabase {
 
       await db.execute('''
         CREATE TRIGGER trg_ledger_au AFTER UPDATE ON balance_ledger_records BEGIN
-          UPDATE neighbors SET balance = balance - OLD.delta + NEW.delta WHERE id = NEW.neighbor_id;
+          UPDATE neighbors SET balance = balance - OLD.delta WHERE id = OLD.neighbor_id;
+          UPDATE neighbors SET balance = balance + NEW.delta WHERE id = NEW.neighbor_id;
         END;
       ''');
 
@@ -256,6 +334,12 @@ class AppDatabase {
       );
       await db.execute(
         'CREATE INDEX idx_neighbors_active ON neighbors(is_active)',
+      );
+      await db.execute(
+        'CREATE INDEX idx_ledger_neighbor ON balance_ledger_records(neighbor_id)',
+      );
+      await db.execute(
+        'CREATE INDEX idx_ledger_shift ON balance_ledger_records(scheduled_shift_id)',
       );
 
       AppLogger.create('DATABASE', 'Schema creation completed successfully');

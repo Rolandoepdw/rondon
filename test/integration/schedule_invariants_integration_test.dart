@@ -1,7 +1,5 @@
 import 'package:dartz/dartz.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:path/path.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:rondon/core/utils/database_seeder.dart';
 import 'package:rondon/core/utils/seed_scenario.dart';
@@ -16,23 +14,20 @@ import 'package:rondon/features/shifts/domain/entities/scheduled_shift.dart';
 import 'package:rondon/features/shifts/domain/entities/shift_template.dart';
 import 'package:rondon/features/shifts/domain/usecases/generate_cycle_schedule.dart';
 
+import '../support/db_harness.dart';
+
 /// Guards the promises the scheduling engine makes to the community:
 /// nobody is overworked, nobody is forgotten, and nobody breaks a shift rule.
 void main() {
-  setUpAll(() {
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-  });
+  setUpAll(DbHarness.initFfi);
 
   late AppDatabase appDatabase;
   late GenerateCycleSchedule generateSchedule;
   late ShiftRepositoryImpl shiftRepository;
 
   setUp(() async {
-    final dbPath = await getDatabasesPath();
-    await deleteDatabase(join(dbPath, 'rondon.db'));
+    await DbHarness.reset();
     appDatabase = AppDatabase.instance;
-    await appDatabase.close();
 
     shiftRepository = ShiftRepositoryImpl(appDatabase: appDatabase);
     generateSchedule = GenerateCycleSchedule(

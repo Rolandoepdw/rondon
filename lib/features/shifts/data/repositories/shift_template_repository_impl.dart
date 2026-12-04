@@ -19,7 +19,7 @@ class ShiftTemplateRepositoryImpl implements IShiftTemplateRepository {
       final result = await db.query(
         'shift_templates',
         where: 'is_active = 1',
-        orderBy: 'display_order ASC',
+        orderBy: 'display_order ASC, name ASC',
       );
       final templates = result
           .map((map) => ShiftTemplateEntity.fromMap(map))
@@ -55,7 +55,14 @@ class ShiftTemplateRepositoryImpl implements IShiftTemplateRepository {
     try {
       final db = await appDatabase.database;
       AppLogger.create('TEMPLATES', 'Creating template: ${template.name}');
-      await db.insert('shift_templates', template.toMap());
+      final values = template.toMap();
+      if ((values['display_order'] as int? ?? 0) == 0) {
+        final nextRows = await db.rawQuery(
+          'SELECT COALESCE(MAX(display_order), 0) + 1 AS next FROM shift_templates',
+        );
+        values['display_order'] = nextRows.single['next'] as int;
+      }
+      await db.insert('shift_templates', values);
       return const Right(null);
     } catch (e) {
       return Left(DatabaseFailure(e.toString()));

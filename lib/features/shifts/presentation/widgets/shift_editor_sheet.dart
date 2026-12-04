@@ -286,7 +286,7 @@ class _ShiftEditorViewState extends State<_ShiftEditorView> {
             icon: Icons.search_off,
             color: AppColors.onSurfaceMuted,
             title: 'Sin turnos compatibles',
-            message: 'No hay turnos disponibles en los próximos 60 días.',
+            message: 'No hay turnos disponibles en la ventana de ±60 días.',
           )
         else
           for (final candidate in candidates) ...[
