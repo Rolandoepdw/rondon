@@ -9,7 +9,10 @@ enum AllowedGenderPolicy {
   const AllowedGenderPolicy(this.value);
 
   static AllowedGenderPolicy fromString(String val) =>
-      AllowedGenderPolicy.values.firstWhere((e) => e.value == val, orElse: () => AllowedGenderPolicy.mixed);
+      AllowedGenderPolicy.values.firstWhere(
+        (e) => e.value == val,
+        orElse: () => AllowedGenderPolicy.mixed,
+      );
 
   String get displayName {
     switch (this) {
@@ -52,7 +55,9 @@ class ShiftTemplateEntity extends Equatable {
       name: map['name'] as String,
       startTime: map['start_time'] as String,
       endTime: map['end_time'] as String,
-      allowedGender: AllowedGenderPolicy.fromString(map['allowed_gender'] as String),
+      allowedGender: AllowedGenderPolicy.fromString(
+        map['allowed_gender'] as String,
+      ),
       targetQuota: map['target_quota'] as int,
       minActiveProfiles: map['min_active_profiles'] as int,
       displayOrder: map['display_order'] as int? ?? 0,
@@ -76,14 +81,14 @@ class ShiftTemplateEntity extends Equatable {
 
   @override
   List<Object?> get props => [
-        id,
-        name,
-        startTime,
-        endTime,
-        allowedGender,
-        targetQuota,
-        minActiveProfiles,
-        displayOrder,
-        isActive,
-      ];
+    id,
+    name,
+    startTime,
+    endTime,
+    allowedGender,
+    targetQuota,
+    minActiveProfiles,
+    displayOrder,
+    isActive,
+  ];
 }

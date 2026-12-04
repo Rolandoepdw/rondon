@@ -35,7 +35,8 @@ class _BaseSquadFormPageState extends State<BaseSquadFormPage> {
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.squad?.name);
-    _selectedNeighborIds = widget.squad?.members.map((m) => m.id).toList() ?? [];
+    _selectedNeighborIds =
+        widget.squad?.members.map((m) => m.id).toList() ?? [];
     _selectedTemplateId = widget.squad?.shiftTemplateId;
 
     context.read<NeighborsCubit>().loadNeighbors();
@@ -66,7 +67,9 @@ class _BaseSquadFormPageState extends State<BaseSquadFormPage> {
                   label: 'Nombre de la Cuadrilla',
                   controller: _nameController,
                   prefixIcon: Icons.groups_outlined,
-                  validator: (v) => v == null || v.isEmpty ? 'Requerido' : null,
+                  validator: (v) => v == null || v.trim().isEmpty
+                      ? 'Escribe el nombre'
+                      : null,
                 ),
                 const SizedBox(height: AppSizes.md),
                 if (templatesState is ShiftTemplatesLoaded)
@@ -77,25 +80,54 @@ class _BaseSquadFormPageState extends State<BaseSquadFormPage> {
                       prefixIcon: Icon(Icons.access_time),
                     ),
                     items: [
-                      const DropdownMenuItem(value: null, child: Text('Rotación General')),
-                      ...templatesState.templates.map((t) => DropdownMenuItem(value: t.id, child: Text(t.name))),
+                      const DropdownMenuItem(
+                        value: null,
+                        child: Text('Rotación General'),
+                      ),
+                      ...templatesState.templates
+                          .where(
+                            (template) =>
+                                template.isActive ||
+                                template.id == _selectedTemplateId,
+                          )
+                          .map(
+                            (t) => DropdownMenuItem(
+                              value: t.id,
+                              child: Text(
+                                '${t.name}${t.isActive ? '' : ' (inactiva)'}',
+                              ),
+                            ),
+                          ),
                     ],
                     onChanged: (v) => setState(() => _selectedTemplateId = v),
                   ),
                 const SizedBox(height: AppSizes.lg),
-                Text('SELECCIONAR INTEGRANTES', style: context.design.labelCaps),
+                Text(
+                  'SELECCIONAR INTEGRANTES',
+                  style: context.design.labelCaps,
+                ),
                 const SizedBox(height: AppSizes.md),
                 if (neighborsState.neighbors.isEmpty)
-                  const Center(child: Text('No hay vecinos registrados para añadir.'))
+                  const Center(
+                    child: Text('No hay vecinos registrados para añadir.'),
+                  )
                 else
                   ...neighborsState.neighbors.map((neighbor) {
-                    final isSelected = _selectedNeighborIds.contains(neighbor.id);
+                    final isSelected = _selectedNeighborIds.contains(
+                      neighbor.id,
+                    );
                     return AppCard(
                       margin: const EdgeInsets.only(bottom: AppSizes.sm),
                       padding: EdgeInsets.zero,
                       child: CheckboxListTile(
-                        title: Text(neighbor.fullName, style: context.textTheme.bodyLarge),
-                        subtitle: Text(neighbor.operationalProfile.value, style: context.textTheme.bodySmall),
+                        title: Text(
+                          neighbor.fullName,
+                          style: context.textTheme.bodyLarge,
+                        ),
+                        subtitle: Text(
+                          neighbor.operationalProfile.displayName,
+                          style: context.textTheme.bodySmall,
+                        ),
                         value: isSelected,
                         onChanged: (val) {
                           setState(() {
@@ -108,11 +140,15 @@ class _BaseSquadFormPageState extends State<BaseSquadFormPage> {
                         },
                         secondary: CircleAvatar(
                           radius: 16,
-                          backgroundColor: neighbor.operationalProfile == OperationalProfile.active
+                          backgroundColor:
+                              neighbor.operationalProfile ==
+                                  OperationalProfile.active
                               ? context.colorScheme.primaryContainer
                               : context.colorScheme.surfaceContainerHighest,
                           child: Icon(
-                            neighbor.gender == Gender.male ? Icons.male : Icons.female,
+                            neighbor.gender == Gender.male
+                                ? Icons.male
+                                : Icons.female,
                             size: 14,
                             color: context.colorScheme.onSurface,
                           ),
@@ -140,16 +176,15 @@ class _BaseSquadFormPageState extends State<BaseSquadFormPage> {
       final List<NeighborEntity> members = [];
 
       for (var id in _selectedNeighborIds) {
-        final neighbor = neighborsState.neighbors.cast<NeighborEntity?>().firstWhere(
-          (n) => n?.id == id,
-          orElse: () => null,
-        );
+        final neighbor = neighborsState.neighbors
+            .cast<NeighborEntity?>()
+            .firstWhere((n) => n?.id == id, orElse: () => null);
         if (neighbor != null) members.add(neighbor);
       }
 
       final squad = BaseSquadEntity(
         id: widget.squad?.id ?? const Uuid().v4(),
-        name: _nameController.text,
+        name: _nameController.text.trim(),
         members: members,
         shiftTemplateId: _selectedTemplateId,
       );

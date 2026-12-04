@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+
+import 'package:rondon/core/theme/app_colors.dart';
 import 'package:rondon/core/theme/app_sizes.dart';
 
-enum AppButtonType { primary, secondary, tertiary }
+enum AppButtonType { primary, secondary, tertiary, danger }
 
 class AppButton extends StatelessWidget {
   final String label;
@@ -34,59 +36,71 @@ class AppButton extends StatelessWidget {
     this.isLoading = false,
   }) : type = AppButtonType.tertiary;
 
+  const AppButton.danger({
+    super.key,
+    required this.label,
+    this.onPressed,
+    this.icon,
+    this.isLoading = false,
+  }) : type = AppButtonType.danger;
+
   @override
   Widget build(BuildContext context) {
-    if (type == AppButtonType.primary) {
-      return _wrap(
-        ElevatedButton(
+    switch (type) {
+      case AppButtonType.primary:
+        return ElevatedButton(
           onPressed: isLoading ? null : onPressed,
-          child: _buildContent(),
-        ),
-      );
-    } else if (type == AppButtonType.secondary) {
-      return _wrap(
-        OutlinedButton(
+          child: _buildContent(context, AppColors.onPrimary),
+        );
+      case AppButtonType.secondary:
+        return OutlinedButton(
           onPressed: isLoading ? null : onPressed,
-          child: _buildContent(),
-        ),
-      );
-    } else {
-      return _wrap(
-        TextButton(
+          child: _buildContent(context, AppColors.onSurface),
+        );
+      case AppButtonType.danger:
+        return ElevatedButton(
           onPressed: isLoading ? null : onPressed,
-          child: _buildContent(),
-        ),
-      );
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.errorContainer,
+            foregroundColor: AppColors.onErrorContainer,
+          ),
+          child: _buildContent(context, AppColors.onErrorContainer),
+        );
+      case AppButtonType.tertiary:
+        return TextButton(
+          onPressed: isLoading ? null : onPressed,
+          child: _buildContent(context, AppColors.primary),
+        );
     }
   }
 
-  Widget _wrap(Widget child) {
-    return SizedBox(
-      height: 48,
-      child: child,
-    );
-  }
-
-  Widget _buildContent() {
+  Widget _buildContent(BuildContext context, Color foreground) {
     if (isLoading) {
-      return const SizedBox(
+      return SizedBox(
         width: AppSizes.lg,
         height: AppSizes.lg,
-        child: CircularProgressIndicator(strokeWidth: 2),
+        child: CircularProgressIndicator(strokeWidth: 2, color: foreground),
       );
     }
 
-    if (icon != null) {
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: AppSizes.lg),
-          const SizedBox(width: AppSizes.sm),
-          Text(label),
-        ],
-      );
-    }
+    final text = Text(
+      label,
+      style: TextStyle(
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0.1,
+        color: foreground,
+      ),
+    );
 
-    return Text(label);
+    if (icon == null) return text;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(icon, size: 18, color: foreground),
+        const SizedBox(width: AppSizes.sm),
+        text,
+      ],
+    );
   }
 }

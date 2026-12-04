@@ -25,9 +25,9 @@ El objetivo central es garantizar:
 
 *   **Vecino (Neighbor):** Individuo registrado que participa en las guardias.
 *   **Perfil Operativo (OperationalProfile):**
-    *   `ACTIVO`: Vecino con plena capacidad física y de movilidad para patrullaje y respuesta inmediata.
-    *   `APOYO`: Vecino con limitaciones físicas leves, personas mayores, o cualquier participante que requiera acompañamiento.
-*   **Género Operativo (Gender):** `MASCULINO`, `FEMENINO` (utilizado para satisfacer restricciones de configuración de turnos).
+    *   `ACTIVE`: Vecino con plena capacidad física y de movilidad para patrullaje y respuesta inmediata.
+    *   `SUPPORT`: Vecino con limitaciones físicas leves, personas mayores, o cualquier participante que requiera acompañamiento.
+*   **Género Operativo (Gender):** `MALE`, `FEMALE` (utilizado para satisfacer restricciones de configuración de turnos).
 *   **Plantilla de Turno (ShiftTemplate):** Definición abstracta y reutilizable de una franja horaria dentro de una noche (ej. Turno 1: 22:00 a 02:00, Turno 2: 02:00 a 06:00).
 *   **Cuadrilla Base (BaseSquad):** Grupo de afinidad compuesto por vecinos que habitualmente realizan guardias juntos.
 *   **Guardia Programada (ScheduledShift):** Instancia concreta de un turno en una fecha determinada.
@@ -38,20 +38,24 @@ El objetivo central es garantizar:
 ## 3. Invariantes y Reglas de Negocio Estrictas
 
 > [!RULE] Regla 1: Restricciones de Género por Turno y Excepción Operativa
-> 1. Cada plantilla de turno define su política de género: `SOLO_MUJERES`, `SOLO_HOMBRES` o `MIXTO`.
-> 2. **Invariante de Excepción:** Si una mujer participa en un turno categorizado como `SOLO_HOMBRES` (ej. turno de madrugada por falta de efectivos o voluntariado), el sistema la computará automáticamente con perfil operativo `APOYO` dentro de ese turno específico para salvaguardar la regla de composición física.
+> 1. Cada plantilla de turno define su política de género: `FEMALE_ONLY`, `MALE_ONLY` o `MIXED`.
+> 2. **Invariante de Excepción:** Si una mujer participa en un turno categorizado como `MALE_ONLY` (ej. turno de madrugada por falta de efectivos o voluntariado), el sistema la computará automáticamente con perfil operativo `SUPPORT` dentro de ese turno específico para salvaguardar la regla de composición física.
 
-> [!CAUTION] Regla 2: Matriz de Seguridad y Capacidad Operativa (`min_activos`)
-> Ningún turno puede quedar compuesto exclusivamente por perfiles de `APOYO`.
-> *   Para turnos de **2 personas**: Mínimo **1 ACTIVO** requerido.
-> *   Para turnos de **3 a 4 personas**: Mínimo **1 ACTIVO** requerido (configurable a 2).
-> *   Si una sustitución propuesta viola este mínimo, el sistema debe emitir una advertencia de seguridad bloqueante o requerir confirmación explícita del Administrador.
+> [!CAUTION] Regla 2: Matriz de Seguridad y Capacidad Operativa (`min_active_profiles`)
+> Ningún turno debe quedar compuesto exclusivamente por perfiles de `SUPPORT`.
+> *   Para turnos de **2 personas**: Mínimo **1 ACTIVE** requerido.
+> *   Para turnos de **3 a 4 personas**: Mínimo **1 ACTIVE** requerido (configurable a 2).
+> *   El planificador intenta siempre cumplir el mínimo. Si no hay suficientes `ACTIVE` elegibles, crea el turno igualmente con estado `DEFICIT_OPERATIVO` para que el administrador vea el problema; nunca inventa cobertura.
+> *   Una sustitución que deje el turno por debajo del mínimo también se marca con déficit. La interfaz muestra la advertencia; el cierre de la vacante se controla con `allow_under_quota`.
 
 > [!IMPORTANT] Regla 3: Política de Descanso Obligatorio (Separación Mínima)
 > Para evitar agotamiento y sobrecarga:
 > *   Un vecino no puede tener dos asignaciones en días consecutivos ($Fecha_N$ y $Fecha_{N+1}$).
 > *   Un vecino no puede tener dos asignaciones en días alternos ($Fecha_N$ y $Fecha_{N+2}$).
-> *   **Invariante Temporal:** El intervalo mínimo de separación entre el fin de una guardia y el inicio de la siguiente para el mismo vecino debe ser $\ge DíasMinimosDescanso$ (Valor por defecto: **3 días completos libres**).
+> *   **Invariante Temporal:** la diferencia absoluta en días entre dos asignaciones del mismo vecino debe ser estrictamente mayor que `min_days_between_shifts`.
+> *   Con el valor por defecto `3`, eso significa **3 días completos libres** entre guardias: una guardia el lunes permite la siguiente el viernes, no el jueves.
+> *   La regla se evalúa en ambas direcciones: cuentan las guardias pasadas y las ya planificadas, estén auditadas o no. Solo una asistencia marcada como `FALTA` libera la fecha.
+> *   Una misma persona no puede estar en dos turnos de la misma fecha.
 
 > [!ABSTRACT] Regla 4: Sistema de Balance y Puntuación de Equidad (Score Ledger)
 > El balance de guardia ($B_v$) de un vecino $v$ es un acumulador de enteros:
@@ -73,7 +77,8 @@ El objetivo central es garantizar:
 > Si un vecino causa baja y no existe un candidato compatible disponible o el Administrador decide no sustituirlo:
 > *   La guardia se marca en estado `DEFICIT_OPERATIVO` (se ejecuta con $Cupo - 1$).
 > *   El vecino ausente mantiene su penalización ($B_{ausente} \leftarrow B_{ausente} - 1$).
-> *   El turno procede con los miembros restantes si se cumple la [[01_SYSTEM_OVERVIEW_AND_DOMAIN_RULES#Regla 2: Matriz de Seguridad y Capacidad Operativa (min_activos)|Regla 2]] (al menos 1 ACTIVO).
+> *   El turno procede con los miembros restantes; la interfaz muestra el déficit aunque la guardia ya esté auditada.
+> *   Si `allow_under_quota = 0`, el repositorio rechaza la operación de dejar la vacante sin cubrir.
 
 ---
 

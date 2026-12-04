@@ -36,13 +36,15 @@ Future<void> init() async {
   sl.registerLazySingleton(() => NotificationService());
 
   //! Presentation / Cubits
-  sl.registerFactory(() => ShiftsCubit(
-        repository: sl(),
-        generateCycleSchedule: sl(),
-        auditShiftAttendance: sl(),
-        executeSubstitution: sl(),
-        getReplacementCandidates: sl(),
-      ));
+  sl.registerFactory(
+    () => ShiftsCubit(
+      repository: sl(),
+      generateCycleSchedule: sl(),
+      auditShiftAttendance: sl(),
+      executeSubstitution: sl(),
+      getReplacementCandidates: sl(),
+    ),
+  );
   sl.registerFactory(() => NeighborsCubit(repository: sl()));
   sl.registerFactory(() => ShiftTemplatesCubit(repository: sl()));
   sl.registerFactory(() => BaseSquadsCubit(repository: sl()));
@@ -65,18 +67,22 @@ Future<void> init() async {
   );
 
   //! Complex Use Cases
-  sl.registerLazySingleton(() => GetReplacementCandidates(
-        neighborRepository: sl(),
-        shiftRepository: sl(),
-        settingsRepository: sl(),
-      ));
-  sl.registerLazySingleton(() => GenerateCycleSchedule(
-        neighborRepository: sl(),
-        squadRepository: sl(),
-        templateRepository: sl(),
-        shiftRepository: sl(),
-        settingsRepository: sl(),
-      ));
+  sl.registerLazySingleton(
+    () => GetReplacementCandidates(
+      neighborRepository: sl(),
+      shiftRepository: sl(),
+      settingsRepository: sl(),
+    ),
+  );
+  sl.registerLazySingleton(
+    () => GenerateCycleSchedule(
+      neighborRepository: sl(),
+      squadRepository: sl(),
+      templateRepository: sl(),
+      shiftRepository: sl(),
+      settingsRepository: sl(),
+    ),
+  );
   sl.registerLazySingleton(() => AuditShiftAttendance(sl()));
   sl.registerLazySingleton(() => ExecuteSubstitution(sl()));
 

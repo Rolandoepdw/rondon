@@ -7,8 +7,10 @@ enum Gender {
   final String value;
   const Gender(this.value);
 
-  static Gender fromString(String val) =>
-      Gender.values.firstWhere((e) => e.value == val, orElse: () => Gender.male);
+  static Gender fromString(String val) => Gender.values.firstWhere(
+    (e) => e.value == val,
+    orElse: () => Gender.male,
+  );
 
   String get displayName => this == Gender.male ? 'Masculino' : 'Femenino';
 }
@@ -21,9 +23,13 @@ enum OperationalProfile {
   const OperationalProfile(this.value);
 
   static OperationalProfile fromString(String val) =>
-      OperationalProfile.values.firstWhere((e) => e.value == val, orElse: () => OperationalProfile.active);
+      OperationalProfile.values.firstWhere(
+        (e) => e.value == val,
+        orElse: () => OperationalProfile.active,
+      );
 
-  String get displayName => this == OperationalProfile.active ? 'Activo' : 'Apoyo';
+  String get displayName =>
+      this == OperationalProfile.active ? 'Activo' : 'Apoyo';
 }
 
 class NeighborEntity extends Equatable {
@@ -58,7 +64,9 @@ class NeighborEntity extends Equatable {
       fullName: map['full_name'] as String,
       phone: map['phone'] as String?,
       gender: Gender.fromString(map['gender'] as String),
-      operationalProfile: OperationalProfile.fromString(map['operational_profile'] as String),
+      operationalProfile: OperationalProfile.fromString(
+        map['operational_profile'] as String,
+      ),
       baseSquadId: map['base_squad_id'] as String?,
       balance: map['balance'] as int,
       isActive: (map['is_active'] as int) == 1,
@@ -82,14 +90,14 @@ class NeighborEntity extends Equatable {
 
   @override
   List<Object?> get props => [
-        id,
-        fullName,
-        phone,
-        gender,
-        operationalProfile,
-        baseSquadId,
-        balance,
-        isActive,
-        notes,
-      ];
+    id,
+    fullName,
+    phone,
+    gender,
+    operationalProfile,
+    baseSquadId,
+    balance,
+    isActive,
+    notes,
+  ];
 }

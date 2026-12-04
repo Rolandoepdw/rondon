@@ -27,8 +27,8 @@ lib/
 │   │
 │   ├── shifts/                 # Planificación y Replanificación
 │   │   ├── data/
-│   │   ├── domain/             # UseCases: GenerateCycle, ReplaceNeighbor, AuditShift
-│   │   └── presentation/       # Calendar, ShiftDetail, ReplacementModal
+│   │   ├── domain/             # Entities, UseCases, SchedulePlanner (función pura)
+│   │   └── presentation/       # Calendar, Home, Audit, ReplacementModal
 │   │
 │   └── messaging/              # Generación de mensajes WhatsApp
 │
@@ -67,6 +67,17 @@ Este caso de uso es vital para la integridad del sistema, ya que aplica los camb
 
 > [!CAUTION] Atomicidad
 > Toda operación que modifique simultáneamente `ShiftAssignments`, `Neighbors` y `BalanceLedgerRecords` **DEBE** ejecutarse dentro de un bloque `db.transaction()`.
+
+### 3.2. `SchedulePlanner`
+La generación de calendario separa la orquestación de la decisión:
+
+- `GenerateCycleSchedule` carga datos, calcula la ventana de descanso y persiste.
+- `SchedulePlanner` recibe plantillas, cuadrillas, vecinos y fechas existentes, y devuelve turnos nuevos. No conoce SQLite ni Flutter, por lo que se puede probar sin mocks.
+
+### 3.3. `ShiftRepositoryImpl`
+- `getLastAssignedShiftDate` cuenta asignaciones `PENDIENTE` y `PRESENTE`; solo `FALTA` libera.
+- `executeSubstitution` valida turno, titular, sustituto, cupo y configuración antes de escribir.
+- `auditShiftAttendance` es idempotente: si el turno ya está auditado, devuelve éxito sin tocar el ledger.
 
 ---
 

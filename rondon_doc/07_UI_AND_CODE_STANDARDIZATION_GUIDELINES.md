@@ -96,12 +96,41 @@ Aplica cuando la entidad tiene pocos inputs o información compacta (ej. tags, c
 
 ## 5. Arquitectura de Sistema de Diseño en 4 Capas
 
-1. **Capa 1: Design Tokens**: Clases estáticas puras (`AppColors`, `AppSizes`, `AppTextStyles`, `AppShadows`, `AppBorders`).
-2. **Capa 2: Theme System & Extensions**: Configuración de `ThemeData` global y extensiones mediante `ThemeExtension<T>` y `Theme.of(context)`.
-3. **Capa 3: Componentes Reutilizables**:
-   - **Core UI Widgets**: `AppButton`, `AppCard`, `AppTextField`, `AppEmptyState`, `AppTile`, `AppBadge`.
-   - **Widgets Artesanales**: Componentes visuales a medida del proyecto.
-4. **Capa 4: Pantallas & Gestión de Estado**: Vistas principales desacopladas conectadas con sus Cubits.
+La implementación actual sigue la dirección **Night Watch** descrita en [[04_ADMIN_INTERFACE_AND_UX_FLOWS#1. Dirección visual|Interfaz y UX]].
+
+### Capa 1: Design Tokens
+
+| Token | Valor / rol |
+| :--- | :--- |
+| `AppColors.surfaceBase` | `#0B131A` — fondo profundo |
+| `AppColors.surfaceContainer` | `#14232E` — tarjetas |
+| `AppColors.surfaceContainerHigh` | `#1B2E3B` — modales y superficies elevadas |
+| `AppColors.primary` | `#F0B35E` — ámbar de farola, único acento |
+| `AppColors.onSurface` | `#F2EEE4` — texto principal |
+| `AppColors.onSurfaceMuted` | `#7D929E` — metadatos |
+| `AppColors.success` | `#8CC9A8` — éxito |
+| `AppColors.error` | `#E08B7E` — error y déficit |
+| `AppColors.sky` | `#8FB8C9` — información |
+| `AppSizes` | Grid de 4 px, radios 6–26 px, ancho máximo 1180 px |
+| `AppTextStyles` | Inter: display 42, headline 28, title 22/17, body 15/13, label 12 |
+
+### Capa 2: Theme System & Extensions
+
+- `AppTheme.darkTheme` configura `ColorScheme`, tipografía, botones, inputs, navegación, diálogos, snackbars y switches.
+- `AppDesignExtension` expone `surfaceBase`, `accentGlow`, `labelCaps` y `scoreNum` para valores fuera de `ThemeData`.
+- Acceso mediante la extensión `context.design`.
+
+### Capa 3: Componentes Reutilizables
+
+- **Core UI:** `AppButton`, `AppCard`, `AppTextField`, `AppEmptyState`, `AppBadge`, `AppPageHeader`, `AppSectionHeader`, `AppNavigationRail`.
+- **Dominio:** `AppShiftCard`, `AppNeighborTile`.
+- **Reglas:** un componente no decide el color de una acción por su cuenta; usa los tokens. Los botones primarios son ámbar; los estados usan su color semántico.
+
+### Capa 4: Pantallas & Gestión de Estado
+
+- Vistas desacopladas conectadas a Cubits mediante `BlocBuilder` / `BlocListener`.
+- `MainNavigationPage` centraliza los efectos secundarios globales de `ShiftsCubit` para evitar snackbars duplicados.
+- Las páginas nunca instancian repositorios ni Cubits manualmente.
 
 ---
 

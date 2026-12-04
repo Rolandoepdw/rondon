@@ -1,17 +1,18 @@
 import 'package:dartz/dartz.dart';
 import 'package:equatable/equatable.dart';
-import 'package:uuid/uuid.dart';
+
 import 'package:rondon/core/error/failures.dart';
 import 'package:rondon/core/usecases/usecase.dart';
-import 'package:rondon/features/neighbors/domain/entities/neighbor.dart';
-import 'package:rondon/features/neighbors/domain/repositories/neighbor_repository.dart';
-import 'package:rondon/features/neighbors/domain/repositories/base_squad_repository.dart';
 import 'package:rondon/features/neighbors/domain/entities/base_squad.dart';
+import 'package:rondon/features/neighbors/domain/entities/neighbor.dart';
+import 'package:rondon/features/neighbors/domain/repositories/base_squad_repository.dart';
+import 'package:rondon/features/neighbors/domain/repositories/neighbor_repository.dart';
+import 'package:rondon/features/settings/domain/repositories/settings_repository.dart';
 import 'package:rondon/features/shifts/domain/entities/scheduled_shift.dart';
 import 'package:rondon/features/shifts/domain/entities/shift_template.dart';
-import 'package:rondon/features/shifts/domain/repositories/shift_template_repository.dart';
 import 'package:rondon/features/shifts/domain/repositories/shift_repository.dart';
-import 'package:rondon/features/settings/domain/repositories/settings_repository.dart';
+import 'package:rondon/features/shifts/domain/repositories/shift_template_repository.dart';
+import 'package:rondon/features/shifts/domain/services/schedule_planner.dart';
 
 class GenerateCycleSchedule implements UseCase<void, GenerateParams> {
   final INeighborRepository neighborRepository;
@@ -19,6 +20,7 @@ class GenerateCycleSchedule implements UseCase<void, GenerateParams> {
   final IShiftTemplateRepository templateRepository;
   final IShiftRepository shiftRepository;
   final ISettingsRepository settingsRepository;
+  final SchedulePlanner planner;
 
   GenerateCycleSchedule({
     required this.neighborRepository,
@@ -26,202 +28,110 @@ class GenerateCycleSchedule implements UseCase<void, GenerateParams> {
     required this.templateRepository,
     required this.shiftRepository,
     required this.settingsRepository,
-  });
+    SchedulePlanner? planner,
+  }) : planner = planner ?? SchedulePlanner();
 
   @override
   Future<Either<Failure, void>> call(GenerateParams params) async {
-    // 1. Obtener todos los datos necesarios
+    final start = _dateOnly(params.startDate);
+    final end = _dateOnly(params.endDate);
+    if (end.isBefore(start)) {
+      return const Left(
+        ValidationFailure('La fecha final debe ser posterior a la inicial'),
+      );
+    }
+
     final templatesEither = await templateRepository.getActiveTemplates();
     final squadsEither = await squadRepository.getAllSquads();
-    final neighborsEither = await neighborRepository.getAllNeighbors(onlyActive: true);
+    final neighborsEither = await neighborRepository.getAllNeighbors(
+      onlyActive: true,
+    );
     final minDaysEither = await settingsRepository.getMinDaysBetweenShifts();
 
     return templatesEither.fold(
-      (l) => Left(l),
+      (failure) => Left(failure),
       (templates) => squadsEither.fold(
-        (l) => Left(l),
+        (failure) => Left(failure),
         (squads) => neighborsEither.fold(
-          (l) => Left(l),
-          (allNeighbors) => minDaysEither.fold(
-            (l) => Left(l),
-            (minDays) async {
-              if (templates.isEmpty) return const Left(DatabaseFailure('No hay plantillas activas'));
-
-              // Mapa para rastrear la última fecha de guardia de cada vecino (incluyendo las que estamos generando)
-              Map<String, DateTime> lastShiftDates = {};
-              for (var n in allNeighbors) {
-                final lastDateEither = await shiftRepository.getLastCompletedShiftDate(n.id, params.startDate);
-                lastDateEither.fold((_) => null, (date) {
-                  if (date != null) lastShiftDates[n.id] = date;
-                });
-              }
-
-              // Mapa para llevar la rotación de cuadrillas por plantilla
-              // (Simplificación: Usamos una rotación simple basada en el orden de la lista)
-              Map<String, int> squadRotationIndices = {};
-              for (var t in templates) {
-                squadRotationIndices[t.id] = 0;
-              }
-
-              List<ScheduledShiftEntity> generatedShifts = [];
-              DateTime currentDate = params.startDate;
-
-              while (currentDate.isBefore(params.endDate) || currentDate.isAtSameMomentAs(params.endDate)) {
-                for (var template in templates) {
-                  final shiftId = const Uuid().v4();
-                  List<ShiftAssignmentEntity> assignments = [];
-
-                  // 2. Asignación de Cuadrilla Base
-                  // Buscamos cuadrillas asociadas a esta plantilla o rotativas
-                  final eligibleSquads = squads.where((s) => s.shiftTemplateId == template.id || s.shiftTemplateId == null).toList();
-                  
-                  if (eligibleSquads.isNotEmpty) {
-                    // Intentamos asignar la siguiente cuadrilla en la rotación que cumpla el descanso
-                    int startIndex = squadRotationIndices[template.id] ?? 0;
-                    BaseSquadEntity? selectedSquad;
-
-                    for (int i = 0; i < eligibleSquads.length; i++) {
-                      final idx = (startIndex + i) % eligibleSquads.length;
-                      final candidateSquad = eligibleSquads[idx];
-                      
-                      bool squadCanWork = true;
-                      for (var member in candidateSquad.members) {
-                        if (!_passesRestPeriod(member.id, currentDate, minDays, lastShiftDates)) {
-                          squadCanWork = false;
-                          break;
-                        }
-                      }
-
-                      if (squadCanWork) {
-                        selectedSquad = candidateSquad;
-                        squadRotationIndices[template.id] = (idx + 1) % eligibleSquads.length;
-                        break;
-                      }
-                    }
-
-                    if (selectedSquad != null) {
-                      for (var member in selectedSquad.members) {
-                        assignments.add(_createAssignment(shiftId, member, template, isSubstitute: false));
-                        lastShiftDates[member.id] = currentDate;
-                      }
-                    }
-                  }
-
-                  // 3. Cobertura de Vacantes
-                  int vacancies = template.targetQuota - assignments.length;
-                  if (vacancies > 0) {
-                    final candidates = allNeighbors.where((n) {
-                      return !assignments.any((a) => a.neighborId == n.id) &&
-                             _passesRestPeriod(n.id, currentDate, minDays, lastShiftDates) &&
-                             _isGenderCompatible(n, template);
-                    }).toList();
-
-                    // Ordenamiento Fair-Share:
-                    // 1. Deuda (balance < 0) - Los deudores primero
-                    // 2. Mayor descanso (días desde la última guardia)
-                    // 3. Alfabético
-                    candidates.sort((a, b) {
-                      if (a.balance != b.balance) return a.balance.compareTo(b.balance);
-                      final dateA = lastShiftDates[a.id] ?? DateTime(2000);
-                      final dateB = lastShiftDates[b.id] ?? DateTime(2000);
-                      return dateA.compareTo(dateB);
-                    });
-
-                    for (var candidate in candidates.take(vacancies)) {
-                      assignments.add(_createAssignment(shiftId, candidate, template, isSubstitute: true));
-                      lastShiftDates[candidate.id] = currentDate;
-                    }
-                  }
-
-                  // 4. Verificación de Seguridad (Mínimo Activos)
-                  int activeCount = assignments.where((a) => a.effectiveOperationalProfile == OperationalProfile.active).length;
-                  if (activeCount < template.minActiveProfiles) {
-                    // Intentar reemplazar miembros de APOYO por ACTIVOS disponibles
-                    int needed = template.minActiveProfiles - activeCount;
-                    
-                    final activeCandidates = allNeighbors.where((n) {
-                      return n.operationalProfile == OperationalProfile.active &&
-                             !assignments.any((a) => a.neighborId == n.id) &&
-                             _passesRestPeriod(n.id, currentDate, minDays, lastShiftDates) &&
-                             _isGenderCompatible(n, template);
-                    }).toList();
-
-                    activeCandidates.sort((a, b) {
-                      if (a.balance != b.balance) return a.balance.compareTo(b.balance);
-                      final dateA = lastShiftDates[a.id] ?? DateTime(2000);
-                      final dateB = lastShiftDates[b.id] ?? DateTime(2000);
-                      return dateA.compareTo(dateB);
-                    });
-
-                    for (var candidate in activeCandidates.take(needed)) {
-                      // Buscar un miembro de APOYO para reemplazar
-                      int supportIdx = assignments.indexWhere((a) => a.effectiveOperationalProfile == OperationalProfile.support);
-                      if (supportIdx != -1) {
-                        final replaced = assignments[supportIdx];
-                        lastShiftDates.remove(replaced.neighborId); // Ya no trabaja hoy
-                        
-                        assignments[supportIdx] = _createAssignment(shiftId, candidate, template, isSubstitute: true);
-                        lastShiftDates[candidate.id] = currentDate;
-                      } else {
-                        // Si no hay apoyo para reemplazar pero falta seguridad, lo añadimos como extra si hay cupo o forzamos
-                        assignments.add(_createAssignment(shiftId, candidate, template, isSubstitute: true));
-                        lastShiftDates[candidate.id] = currentDate;
-                      }
-                    }
-                  }
-
-                  generatedShifts.add(ScheduledShiftEntity(
-                    id: shiftId,
-                    date: currentDate,
-                    shiftTemplateId: template.id,
-                    template: template,
-                    status: ShiftStatus.planificado,
-                    assignments: assignments,
-                  ));
-                }
-                currentDate = currentDate.add(const Duration(days: 1));
-              }
-
-              // Guardar en DB
-              return await shiftRepository.saveGeneratedShifts(generatedShifts);
-            },
+          (failure) => Left(failure),
+          (neighbors) => minDaysEither.fold(
+            (failure) => Left(failure),
+            (minDays) => _generate(
+              start: start,
+              end: end,
+              templates: templates,
+              squads: squads,
+              neighbors: neighbors,
+              minDays: minDays,
+            ),
           ),
         ),
       ),
     );
   }
 
-  bool _passesRestPeriod(String neighborId, DateTime targetDate, int minDays, Map<String, DateTime> lastShiftDates) {
-    final lastDate = lastShiftDates[neighborId];
-    if (lastDate == null) return true;
-    return targetDate.difference(lastDate).inDays > minDays;
-  }
-
-  bool _isGenderCompatible(NeighborEntity neighbor, ShiftTemplateEntity template) {
-    if (template.allowedGender == AllowedGenderPolicy.mixed) return true;
-    if (template.allowedGender == AllowedGenderPolicy.maleOnly && neighbor.gender == Gender.male) return true;
-    if (template.allowedGender == AllowedGenderPolicy.femaleOnly && neighbor.gender == Gender.female) return true;
-    return false;
-  }
-
-  ShiftAssignmentEntity _createAssignment(String shiftId, NeighborEntity neighbor, ShiftTemplateEntity template, {required bool isSubstitute}) {
-    // Operational exception logic: female in male-only shift acts as SUPPORT
-    OperationalProfile effectiveProfile = neighbor.operationalProfile;
-    if (template.allowedGender == AllowedGenderPolicy.maleOnly && neighbor.gender == Gender.female) {
-      effectiveProfile = OperationalProfile.support;
+  Future<Either<Failure, void>> _generate({
+    required DateTime start,
+    required DateTime end,
+    required List<ShiftTemplateEntity> templates,
+    required List<BaseSquadEntity> squads,
+    required List<NeighborEntity> neighbors,
+    required int minDays,
+  }) async {
+    if (templates.isEmpty) {
+      return const Left(
+        ValidationFailure('No hay plantillas activas para planificar'),
+      );
     }
 
-    return ShiftAssignmentEntity(
-      id: const Uuid().v4(),
-      scheduledShiftId: shiftId,
-      neighborId: neighbor.id,
-      neighbor: neighbor,
-      isSubstitute: isSubstitute,
-      attendanceStatus: AttendanceStatus.pendiente,
-      effectiveOperationalProfile: effectiveProfile,
-      balanceImpacted: false,
+    // Existing shifts close to the window matter for rest: a shift three days
+    // before or after a generated date must still block the assignment.
+    final buffer = Duration(days: minDays + 1);
+    final existingEither = await shiftRepository.getShiftsByDateRange(
+      start.subtract(buffer),
+      end.add(buffer),
     );
+
+    return existingEither.fold((failure) => Left(failure), (
+      existingShifts,
+    ) async {
+      final existingKeys = <String>{};
+      final workDates = <String, List<DateTime>>{};
+
+      for (final shift in existingShifts) {
+        final shiftDate = _dateOnly(shift.date);
+        if (!shiftDate.isBefore(start) && !shiftDate.isAfter(end)) {
+          existingKeys.add(_shiftKey(shiftDate, shift.shiftTemplateId));
+        }
+        for (final assignment in shift.assignments) {
+          if (assignment.attendanceStatus == AttendanceStatus.falta) continue;
+          workDates.putIfAbsent(assignment.neighborId, () => []).add(shiftDate);
+        }
+      }
+
+      final generated = planner.plan(
+        startDate: start,
+        endDate: end,
+        templates: templates,
+        squads: squads,
+        neighbors: neighbors,
+        minDaysBetweenShifts: minDays,
+        existingShiftKeys: existingKeys,
+        existingWorkDates: workDates,
+      );
+
+      if (generated.isEmpty) return const Right(null);
+      return shiftRepository.saveGeneratedShifts(generated);
+    });
   }
+
+  DateTime _dateOnly(DateTime date) =>
+      DateTime(date.year, date.month, date.day);
+
+  String _shiftKey(DateTime date, String templateId) =>
+      '${date.year.toString().padLeft(4, '0')}-'
+      '${date.month.toString().padLeft(2, '0')}-'
+      '${date.day.toString().padLeft(2, '0')}|$templateId';
 }
 
 class GenerateParams extends Equatable {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
+import 'package:rondon/core/theme/app_colors.dart';
 import 'package:rondon/core/theme/app_sizes.dart';
 import 'package:rondon/core/theme/theme_context_ext.dart';
 import 'package:rondon/core/widgets/app_badge.dart';
@@ -22,9 +23,6 @@ class NeighborDetailPage extends StatefulWidget {
 }
 
 class _NeighborDetailPageState extends State<NeighborDetailPage> {
-  // 1. Keys, Controllers & Local State
-
-  // 2. Lifecycle Methods
   @override
   void initState() {
     super.initState();
@@ -32,22 +30,23 @@ class _NeighborDetailPageState extends State<NeighborDetailPage> {
     context.read<NeighborsCubit>().loadLedgerHistory(widget.neighborId);
   }
 
-  // 3. Build Method
   @override
   Widget build(BuildContext context) {
     return BlocConsumer<NeighborsCubit, NeighborsState>(
       listenWhen: (prev, curr) => prev.neighbors != curr.neighbors,
       listener: (context, state) {
-        final stillExists = state.neighbors.any((n) => n.id == widget.neighborId);
+        final stillExists = state.neighbors.any(
+          (n) => n.id == widget.neighborId,
+        );
         if (!stillExists && state.neighbors.isNotEmpty) {
           Navigator.pop(context);
         }
       },
       builder: (context, state) {
         final neighbor = state.neighbors.cast<NeighborEntity?>().firstWhere(
-              (n) => n?.id == widget.neighborId,
-              orElse: () => null,
-            );
+          (n) => n?.id == widget.neighborId,
+          orElse: () => null,
+        );
 
         if (neighbor == null) {
           return const Scaffold(
@@ -57,18 +56,20 @@ class _NeighborDetailPageState extends State<NeighborDetailPage> {
 
         return Scaffold(
           appBar: AppBar(
-            title: const Text('Ficha del Vecino'),
+            title: const Text('Ficha del Colaborador'),
             actions: [
               IconButton(
                 icon: const Icon(Icons.edit_outlined),
                 onPressed: () => Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => NeighborFormPage(neighbor: neighbor)),
+                  MaterialPageRoute(
+                    builder: (_) => NeighborFormPage(neighbor: neighbor),
+                  ),
                 ),
                 tooltip: 'Editar',
               ),
               IconButton(
-                icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                icon: const Icon(Icons.delete_outline, color: AppColors.error),
                 onPressed: () => _showDeleteConfirmation(context, neighbor),
                 tooltip: 'Eliminar',
               ),
@@ -77,14 +78,18 @@ class _NeighborDetailPageState extends State<NeighborDetailPage> {
           body: RefreshIndicator(
             onRefresh: () async {
               context.read<NeighborsCubit>().loadNeighbors();
-              context.read<NeighborsCubit>().loadLedgerHistory(widget.neighborId);
+              context.read<NeighborsCubit>().loadLedgerHistory(
+                widget.neighborId,
+              );
             },
             child: ListView(
               padding: const EdgeInsets.all(AppSizes.md),
               children: [
-                _buildProfileHeader(context, neighbor),
-                const SizedBox(height: AppSizes.lg),
-                _buildInfoSection(context, neighbor),
+                _buildHeroHeader(context, neighbor),
+                const SizedBox(height: AppSizes.md),
+                _buildStatsGrid(context, neighbor),
+                const SizedBox(height: AppSizes.md),
+                _buildDetailsCard(context, neighbor),
                 const SizedBox(height: AppSizes.xl),
                 _buildLedgerSection(context, state),
               ],
@@ -95,17 +100,18 @@ class _NeighborDetailPageState extends State<NeighborDetailPage> {
     );
   }
 
-  // 4. Action Handlers & Async Callbacks
   void _showDeleteConfirmation(BuildContext context, NeighborEntity neighbor) {
     context.showThemedDialog(
       title: const Text('Confirmar eliminación'),
-      content: Text('¿Estás seguro de que deseas eliminar a ${neighbor.fullName}? Esta acción no se puede deshacer.'),
+      content: Text(
+        '¿Estás seguro de que deseas eliminar a ${neighbor.fullName}? Esta acción no se puede deshacer.',
+      ),
       actions: [
         AppButton.tertiary(
           label: 'CANCELAR',
           onPressed: () => Navigator.pop(context),
         ),
-        AppButton.primary(
+        AppButton.danger(
           label: 'ELIMINAR',
           onPressed: () {
             context.read<NeighborsCubit>().removeNeighbor(neighbor.id);
@@ -116,96 +122,175 @@ class _NeighborDetailPageState extends State<NeighborDetailPage> {
     );
   }
 
-  // 5. Helper UI Builders / Sub-widgets
-  Widget _buildProfileHeader(BuildContext context, NeighborEntity neighbor) {
-    final bool isActivo = neighbor.operationalProfile == OperationalProfile.active;
+  Widget _buildHeroHeader(BuildContext context, NeighborEntity neighbor) {
+    final bool isActive =
+        neighbor.operationalProfile == OperationalProfile.active;
 
-    return Column(
-      children: [
-        Stack(
-          children: [
-            CircleAvatar(
-              radius: 50,
-              backgroundColor: isActivo ? context.colorScheme.primaryContainer : context.colorScheme.surfaceContainerHighest,
-              child: Icon(
-                isActivo ? Icons.shield : Icons.person,
-                size: 48,
-                color: isActivo ? context.colorScheme.onPrimaryContainer : context.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            Positioned(
-              bottom: 0,
-              right: 0,
-              child: Container(
-                padding: const EdgeInsets.all(4),
+    return AppCard(
+      padding: const EdgeInsets.all(AppSizes.md),
+      child: Row(
+        children: [
+          Stack(
+            children: [
+              Container(
+                width: 64,
+                height: 64,
                 decoration: BoxDecoration(
-                  color: context.colorScheme.surface,
+                  color: isActive
+                      ? AppColors.primaryContainer
+                      : AppColors.surfaceContainerHighest,
                   shape: BoxShape.circle,
-                  border: Border.all(color: context.colorScheme.outlineVariant, width: 2),
                 ),
                 child: Icon(
-                  neighbor.gender == Gender.male ? Icons.male : Icons.female,
-                  size: 20,
-                  color: context.colorScheme.primary,
+                  isActive ? Icons.shield : Icons.person,
+                  size: 32,
+                  color: isActive
+                      ? AppColors.onPrimaryContainer
+                      : AppColors.onSurfaceVariant,
                 ),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSizes.md),
-        Text(neighbor.fullName, style: context.textTheme.headlineLarge),
-        const SizedBox(height: AppSizes.xs),
-        Text(neighbor.phone ?? 'Sin teléfono', style: context.textTheme.bodySmall),
-      ],
-    );
-  }
-
-  Widget _buildInfoSection(BuildContext context, NeighborEntity neighbor) {
-    return AppCard(
-      padding: EdgeInsets.zero,
-      child: Column(
-        children: [
-          _buildInfoRow(context, Icons.groups_outlined, 'Cuadrilla Base', _getSquadName(neighbor)),
-          const Divider(height: 1),
-          _buildInfoRow(
-            context,
-            Icons.admin_panel_settings_outlined,
-            'Perfil Operativo',
-            neighbor.operationalProfile.value,
-            trailing: AppBadge(
-              label: neighbor.isActive ? 'ACTIVO' : 'INACTIVO',
-              type: neighbor.isActive ? AppBadgeType.success : AppBadgeType.info,
-            ),
-          ),
-          const Divider(height: 1),
-          _buildInfoRow(
-            context,
-            Icons.account_balance_wallet_outlined,
-            'Balance Actual',
-            '${neighbor.balance} guardias',
-            trailing: Text(
-              neighbor.balance.toString(),
-              style: context.design.scoreNum.copyWith(
-                color: neighbor.balance < 0 ? context.colorScheme.error : context.colorScheme.primary,
-                fontSize: 24,
+              Positioned(
+                bottom: 0,
+                right: 0,
+                child: Container(
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: AppColors.surfaceContainer,
+                      width: 2,
+                    ),
+                  ),
+                  child: Icon(
+                    neighbor.gender == Gender.male ? Icons.male : Icons.female,
+                    size: 12,
+                    color: AppColors.primary,
+                  ),
+                ),
               ),
+            ],
+          ),
+          const SizedBox(width: AppSizes.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  neighbor.fullName,
+                  style: context.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.phone_outlined,
+                      size: 13,
+                      color: AppColors.onSurfaceMuted,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      neighbor.phone ?? 'Sin teléfono registrado',
+                      style: context.textTheme.bodySmall?.copyWith(
+                        color: AppColors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSizes.sm),
+                Row(
+                  children: [
+                    AppBadge(
+                      label: neighbor.operationalProfile.displayName,
+                      type: isActive ? AppBadgeType.success : AppBadgeType.info,
+                    ),
+                    const SizedBox(width: AppSizes.xs),
+                    AppBadge(
+                      label: neighbor.isActive ? 'ACTIVO' : 'INACTIVO',
+                      type: neighbor.isActive
+                          ? AppBadgeType.success
+                          : AppBadgeType.info,
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
-          if (neighbor.notes != null && neighbor.notes!.isNotEmpty) ...[
-            const Divider(height: 1),
-            _buildInfoRow(context, Icons.notes, 'Observaciones', neighbor.notes!),
-          ],
         ],
       ),
     );
   }
 
-  Widget _buildInfoRow(BuildContext context, IconData icon, String label, String value, {Widget? trailing}) {
-    return ListTile(
-      leading: Icon(icon, color: context.colorScheme.primary, size: 20),
-      title: Text(label, style: context.design.labelCaps),
-      subtitle: Text(value, style: context.textTheme.bodyLarge),
-      trailing: trailing,
+  Widget _buildStatsGrid(BuildContext context, NeighborEntity neighbor) {
+    final isNegative = neighbor.balance < 0;
+
+    return Row(
+      children: [
+        Expanded(
+          child: AppCard(
+            padding: const EdgeInsets.all(AppSizes.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('BALANCE ACTUAL', style: context.design.labelCaps),
+                const SizedBox(height: AppSizes.xs),
+                Text(
+                  '${neighbor.balance > 0 ? '+' : ''}${neighbor.balance}',
+                  style: context.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: isNegative ? AppColors.error : AppColors.primary,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: AppSizes.sm),
+        Expanded(
+          child: AppCard(
+            padding: const EdgeInsets.all(AppSizes.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('CUADRILLA BASE', style: context.design.labelCaps),
+                const SizedBox(height: AppSizes.xs),
+                Text(
+                  _getSquadName(neighbor),
+                  style: context.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: context.colorScheme.onSurface,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDetailsCard(BuildContext context, NeighborEntity neighbor) {
+    if (neighbor.notes == null || neighbor.notes!.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return AppCard(
+      padding: const EdgeInsets.all(AppSizes.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('OBSERVACIONES', style: context.design.labelCaps),
+          const SizedBox(height: AppSizes.sm),
+          Text(neighbor.notes!, style: context.textTheme.bodyMedium),
+        ],
+      ),
     );
   }
 
@@ -225,39 +310,91 @@ class _NeighborDetailPageState extends State<NeighborDetailPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('HISTORIAL DE PUNTOS', style: context.design.labelCaps),
+        Text(
+          'HISTORIAL DE PUNTOS Y MOVIMIENTOS',
+          style: context.design.labelCaps,
+        ),
         const SizedBox(height: AppSizes.md),
         if (state.isLoading && state.ledgerHistory.isEmpty)
           const Center(child: CircularProgressIndicator())
         else if (state.ledgerHistory.isEmpty)
-          const AppCard(
+          AppCard(
+            padding: const EdgeInsets.all(AppSizes.lg),
             child: Center(
-              child: Text('Sin movimientos registrados.', style: TextStyle(fontSize: 12, color: Colors.grey)),
+              child: Column(
+                children: [
+                  const Icon(
+                    Icons.receipt_long_outlined,
+                    size: 36,
+                    color: AppColors.onSurfaceMuted,
+                  ),
+                  const SizedBox(height: AppSizes.sm),
+                  Text(
+                    'Sin movimientos registrados.',
+                    style: context.textTheme.bodySmall?.copyWith(
+                      color: AppColors.onSurfaceMuted,
+                    ),
+                  ),
+                ],
+              ),
             ),
           )
         else
           ...state.ledgerHistory.map((record) {
             final isPositive = record.delta > 0;
-            return Padding(
-              padding: const EdgeInsets.only(bottom: AppSizes.sm),
-              child: AppCard(
-                padding: const EdgeInsets.symmetric(horizontal: AppSizes.md, vertical: AppSizes.sm),
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  leading: Icon(
-                    isPositive ? Icons.add_circle_outline : Icons.remove_circle_outline,
-                    color: isPositive ? Colors.greenAccent : Colors.redAccent,
-                  ),
-                  title: Text(record.reason.value, style: context.textTheme.bodyLarge),
-                  subtitle: Text(DateFormat('d MMM, yyyy HH:mm').format(record.createdAt), style: context.textTheme.bodySmall),
-                  trailing: Text(
-                    '${isPositive ? '+' : ''}${record.delta}',
-                    style: context.design.scoreNum.copyWith(
-                      color: isPositive ? Colors.greenAccent : Colors.redAccent,
+            return AppCard(
+              margin: const EdgeInsets.only(bottom: AppSizes.xs),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSizes.md,
+                vertical: AppSizes.sm,
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: isPositive
+                          ? AppColors.primaryContainer
+                          : AppColors.errorContainer,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      isPositive ? Icons.add : Icons.remove,
+                      size: 16,
+                      color: isPositive ? AppColors.primary : AppColors.error,
                     ),
                   ),
-                ),
+                  const SizedBox(width: AppSizes.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          record.reason.displayName,
+                          style: context.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          DateFormat(
+                            'd MMM yyyy, HH:mm',
+                            'es_ES',
+                          ).format(record.createdAt),
+                          style: context.textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    '${isPositive ? '+' : ''}${record.delta}',
+                    style: context.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: isPositive ? Colors.greenAccent : AppColors.error,
+                    ),
+                  ),
+                ],
               ),
             );
           }),

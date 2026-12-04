@@ -10,13 +10,16 @@ abstract class ShiftTemplatesState extends Equatable {
 }
 
 class ShiftTemplatesInitial extends ShiftTemplatesState {}
+
 class ShiftTemplatesLoading extends ShiftTemplatesState {}
+
 class ShiftTemplatesLoaded extends ShiftTemplatesState {
   final List<ShiftTemplateEntity> templates;
   const ShiftTemplatesLoaded(this.templates);
   @override
   List<Object> get props => [templates];
 }
+
 class ShiftTemplatesError extends ShiftTemplatesState {
   final String message;
   const ShiftTemplatesError(this.message);
@@ -27,11 +30,12 @@ class ShiftTemplatesError extends ShiftTemplatesState {
 class ShiftTemplatesCubit extends Cubit<ShiftTemplatesState> {
   final IShiftTemplateRepository repository;
 
-  ShiftTemplatesCubit({required this.repository}) : super(ShiftTemplatesInitial());
+  ShiftTemplatesCubit({required this.repository})
+    : super(ShiftTemplatesInitial());
 
   Future<void> loadShiftTemplates() async {
     emit(ShiftTemplatesLoading());
-    final result = await repository.getActiveTemplates();
+    final result = await repository.getAllTemplates();
     result.fold(
       (failure) => emit(ShiftTemplatesError(failure.message)),
       (templates) => emit(ShiftTemplatesLoaded(templates)),

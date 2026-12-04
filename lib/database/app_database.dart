@@ -18,7 +18,7 @@ class AppDatabase {
 
     // 3. Otherwise, start initialization and store the future
     _initFuture = _initDB('rondon.db');
-    
+
     try {
       _database = await _initFuture;
       return _database!;
@@ -36,7 +36,7 @@ class AppDatabase {
 
       return await openDatabase(
         path,
-        version: 2,
+        version: 3,
         onCreate: _createDB,
         onUpgrade: _onUpgrade,
         onConfigure: _onConfigure,
@@ -48,10 +48,16 @@ class AppDatabase {
   }
 
   Future _onUpgrade(Database db, int oldVersion, int newVersion) async {
-    AppLogger.update('DATABASE', 'Upgrading version: $oldVersion -> $newVersion');
+    AppLogger.update(
+      'DATABASE',
+      'Upgrading version: $oldVersion -> $newVersion',
+    );
 
     if (oldVersion < 2) {
-      AppLogger.update('DATABASE', 'Migrating schema to v2 (updating constraints to English values)');
+      AppLogger.update(
+        'DATABASE',
+        'Migrating schema to v2 (updating constraints to English values)',
+      );
       await db.execute('DROP TABLE IF EXISTS balance_ledger_records');
       await db.execute('DROP TABLE IF EXISTS shift_assignments');
       await db.execute('DROP TABLE IF EXISTS scheduled_shifts');
@@ -59,6 +65,24 @@ class AppDatabase {
       await db.execute('DROP TABLE IF EXISTS base_squads');
       await db.execute('DROP TABLE IF EXISTS shift_templates');
       await _createDB(db, newVersion);
+      return;
+    }
+
+    if (oldVersion < 3) {
+      AppLogger.update(
+        'DATABASE',
+        'Migrating schema to v3 (one shift per template per day)',
+      );
+      await db.execute('''
+        DELETE FROM scheduled_shifts
+        WHERE rowid NOT IN (
+          SELECT MIN(rowid) FROM scheduled_shifts GROUP BY date, shift_template_id
+        )
+      ''');
+      await db.execute('''
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_shifts_date_template
+        ON scheduled_shifts(date, shift_template_id)
+      ''');
     }
   }
 
@@ -201,13 +225,28 @@ class AppDatabase {
       ''');
 
       // Indexes
-      await db.execute('CREATE INDEX idx_shifts_date ON scheduled_shifts(date)');
-      await db.execute('CREATE INDEX idx_assignments_neighbor ON shift_assignments(neighbor_id)');
-      await db.execute('CREATE INDEX idx_assignments_shift ON shift_assignments(scheduled_shift_id)');
-      await db.execute('CREATE INDEX idx_assignments_neighbor_shift ON shift_assignments(neighbor_id, scheduled_shift_id)');
-      await db.execute('CREATE INDEX idx_neighbors_balance ON neighbors(balance)');
-      await db.execute('CREATE INDEX idx_neighbors_active ON neighbors(is_active)');
-      
+      await db.execute(
+        'CREATE INDEX idx_shifts_date ON scheduled_shifts(date)',
+      );
+      await db.execute(
+        'CREATE UNIQUE INDEX idx_shifts_date_template ON scheduled_shifts(date, shift_template_id)',
+      );
+      await db.execute(
+        'CREATE INDEX idx_assignments_neighbor ON shift_assignments(neighbor_id)',
+      );
+      await db.execute(
+        'CREATE INDEX idx_assignments_shift ON shift_assignments(scheduled_shift_id)',
+      );
+      await db.execute(
+        'CREATE INDEX idx_assignments_neighbor_shift ON shift_assignments(neighbor_id, scheduled_shift_id)',
+      );
+      await db.execute(
+        'CREATE INDEX idx_neighbors_balance ON neighbors(balance)',
+      );
+      await db.execute(
+        'CREATE INDEX idx_neighbors_active ON neighbors(is_active)',
+      );
+
       AppLogger.create('DATABASE', 'Schema creation completed successfully');
     } catch (e) {
       AppLogger.error('DATABASE', 'Table creation failed', e);

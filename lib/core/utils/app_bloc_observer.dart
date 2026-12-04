@@ -11,16 +11,16 @@ class AppBlocObserver extends BlocObserver {
   @override
   void onChange(BlocBase bloc, Change change) {
     super.onChange(bloc, change);
-    
+
     // Detection of duplicate state emissions
     if (change.currentState == change.nextState) {
       AppLogger.duplicateState(
-        bloc.runtimeType.toString(), 
+        bloc.runtimeType.toString(),
         change.nextState.toString(),
       );
     } else {
       AppLogger.cubit(
-        bloc.runtimeType.toString(), 
+        bloc.runtimeType.toString(),
         'STATE CHANGE: ${change.nextState.runtimeType}',
       );
     }
@@ -28,7 +28,12 @@ class AppBlocObserver extends BlocObserver {
 
   @override
   void onError(BlocBase bloc, Object error, StackTrace stackTrace) {
-    AppLogger.error('CUBIT_ERROR', 'Error in ${bloc.runtimeType}', error, stackTrace);
+    AppLogger.error(
+      'CUBIT_ERROR',
+      'Error in ${bloc.runtimeType}',
+      error,
+      stackTrace,
+    );
     super.onError(bloc, error, stackTrace);
   }
 

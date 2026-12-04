@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+
 import 'package:rondon/core/theme/app_colors.dart';
 import 'package:rondon/core/theme/app_sizes.dart';
 import 'package:rondon/core/theme/theme_context_ext.dart';
 import 'package:rondon/core/utils/database_seeder.dart';
 import 'package:rondon/core/widgets/app_button.dart';
+import 'package:rondon/core/widgets/app_card.dart';
+import 'package:rondon/core/widgets/app_page_header.dart';
 import 'package:rondon/core/widgets/app_text_field.dart';
 import 'package:rondon/features/neighbors/presentation/cubit/base_squads_cubit.dart';
 import 'package:rondon/features/neighbors/presentation/cubit/neighbors_cubit.dart';
@@ -21,7 +24,6 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  // 1. Keys, Controllers & Local State
   final _settingsRepo = sl<ISettingsRepository>();
 
   int _minDays = 3;
@@ -29,7 +31,6 @@ class _SettingsPageState extends State<SettingsPage> {
   String _morningTime = '08:00';
   String _eveningTime = '20:00';
 
-  // 2. Lifecycle Methods
   @override
   void initState() {
     super.initState();
@@ -51,126 +52,184 @@ class _SettingsPageState extends State<SettingsPage> {
     });
   }
 
-  // 3. Build Method
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          children: [
-            Image.asset('assets/images/logo.png', width: AppSizes.xl, height: AppSizes.xl),
-            const SizedBox(width: AppSizes.sm),
-            const Text('Ajustes del Sistema'),
-          ],
-        ),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.symmetric(vertical: AppSizes.md),
-        children: [
-          _buildSectionHeader(context, 'Reglas de Negocio'),
-          ListTile(
-            leading: Icon(Icons.event_busy, color: context.colorScheme.primary),
-            title: const Text('Días mínimos de descanso'),
-            subtitle: Text('$_minDays días obligatorios entre guardias'),
-            trailing: const Icon(Icons.chevron_right, size: 18),
-            onTap: () => _showMinDaysDialog(context),
-          ),
-          SwitchListTile(
-            secondary: Icon(Icons.person_off_outlined, color: context.colorScheme.primary),
-            title: const Text('Permitir déficit de personal'),
-            subtitle: const Text('Habilita el cierre de turnos sin completar el cupo objetivo'),
-            value: _allowUnderQuota,
-            onChanged: (val) async {
-              await _settingsRepo.setAllowUnderQuota(val);
-              if (!mounted) return;
-              setState(() => _allowUnderQuota = val);
-            },
-          ),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16.0),
-            child: Divider(height: 32),
-          ),
-          _buildSectionHeader(context, 'Notificaciones WhatsApp'),
-          ListTile(
-            leading: Icon(Icons.wb_sunny_outlined, color: context.colorScheme.primary),
-            title: const Text('Recordatorio Matutino'),
-            subtitle: Text('Programado para las $_morningTime'),
-            trailing: const Icon(Icons.edit_outlined, size: 18),
-            onTap: () => _showTimeDialog(context, true),
-          ),
-          ListTile(
-            leading: Icon(Icons.nightlight_outlined, color: context.colorScheme.primary),
-            title: const Text('Recordatorio Vespertino'),
-            subtitle: Text('Programado para las $_eveningTime'),
-            trailing: const Icon(Icons.edit_outlined, size: 18),
-            onTap: () => _showTimeDialog(context, false),
-          ),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16.0),
-            child: Divider(height: 32),
-          ),
-          _buildSectionHeader(context, 'Herramientas de Datos'),
-          ListTile(
-            leading: const Icon(Icons.data_usage, color: Colors.blueAccent),
-            title: const Text('Poblar Base de Datos'),
-            subtitle: const Text('Generar 60 vecinos y datos de prueba iniciales'),
-            onTap: () => _confirmAction(context, 'Poblar DB', 'Se borrarán los datos actuales y se crearán 60 vecinos, 10 cuadrillas y 3 plantillas.', () async {
-              await DatabaseSeeder.seedDatabase();
-              _refreshAllBlocs();
-            }),
-          ),
-          ListTile(
-            leading: const Icon(Icons.delete_sweep_outlined, color: Colors.redAccent),
-            title: const Text('Limpiar Todo'),
-            subtitle: const Text('Eliminar permanentemente todos los registros del sistema'),
-            onTap: () => _confirmAction(context, 'Vaciar DB', '¿Estás completamente seguro? Esta acción eliminará vecinos, turnos e historial.', () async {
-              await DatabaseSeeder.clearDatabase();
-              _refreshAllBlocs();
-            }),
-          ),
-          const SizedBox(height: AppSizes.xl),
-          Center(
-            child: Text(
-              'RONDÓN v1.0.0',
-              style: context.design.labelCaps.copyWith(fontSize: 10),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: AppSizes.contentMaxWidth,
+            ),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(
+                AppSizes.lg,
+                AppSizes.lg,
+                AppSizes.lg,
+                AppSizes.xxl,
+              ),
+              children: [
+                AppPageHeader(
+                  compact: true,
+                  eyebrow: 'Configuración',
+                  title: 'Ajustes',
+                  subtitle: 'Reglas de descanso, déficit y recordatorios del sistema.',
+                ),
+                const SizedBox(height: AppSizes.xl),
+                _Section(
+                  title: 'Reglas de la guardia',
+                  description: 'Cómo se reparten los turnos y cuándo se permite operar con menos gente.',
+                  children: [
+                    _SettingRow(
+                      icon: Icons.event_repeat_outlined,
+                      title: 'Días mínimos de descanso',
+                      value: '$_minDays días',
+                      subtitle:
+                          'Nadie vuelve a una guardia antes de este intervalo.',
+                      onTap: () => _showMinDaysDialog(context),
+                    ),
+                    const Divider(),
+                    _SwitchRow(
+                      icon: Icons.person_off_outlined,
+                      title: 'Permitir déficit de personal',
+                      subtitle: 'Si está desactivado, no se puede cerrar una vacante sin sustituto.',
+                      value: _allowUnderQuota,
+                      onChanged: (value) async {
+                        await _settingsRepo.setAllowUnderQuota(value);
+                        if (!mounted) return;
+                        setState(() => _allowUnderQuota = value);
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSizes.lg),
+                _Section(
+                  title: 'Recordatorios',
+                  description: 'Horarios sugeridos para enviar los mensajes de WhatsApp.',
+                  children: [
+                    _SettingRow(
+                      icon: Icons.wb_twilight_outlined,
+                      title: 'Aviso de la mañana',
+                      value: _morningTime,
+                      subtitle:
+                          'Cierre de la noche anterior y auditoría pendiente.',
+                      onTap: () => _showTimeDialog(context, isMorning: true),
+                    ),
+                    const Divider(),
+                    _SettingRow(
+                      icon: Icons.nightlight_outlined,
+                      title: 'Aviso de la noche',
+                      value: _eveningTime,
+                      subtitle: 'Recordatorio para quienes tienen guardia hoy.',
+                      onTap: () => _showTimeDialog(context, isMorning: false),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSizes.lg),
+                _Section(
+                  title: 'Datos locales',
+                  description: 'Todo se guarda en este dispositivo. Puedes sembrar un barrio de prueba o vaciar la base.',
+                  children: [
+                    _SettingRow(
+                      icon: Icons.dataset_outlined,
+                      title: 'Cargar barrio de ejemplo',
+                      value: '60 vecinos',
+                      subtitle: 'Borra los datos actuales y crea 60 vecinos, 10 cuadrillas y 3 plantillas.',
+                      onTap: () => _confirmAction(
+                        context,
+                        'Cargar barrio de ejemplo',
+                        'Se borrarán los datos actuales y se crearán 60 vecinos, 10 cuadrillas y 3 plantillas.',
+                        () => DatabaseSeeder.seedDatabase(),
+                      ),
+                    ),
+                    const Divider(),
+                    _SettingRow(
+                      icon: Icons.delete_sweep_outlined,
+                      title: 'Vaciar base de datos',
+                      value: 'Irreversible',
+                      danger: true,
+                      subtitle: 'Elimina vecinos, turnos y todo el historial de puntos.',
+                      onTap: () => _confirmAction(
+                        context,
+                        'Vaciar base de datos',
+                        'Esta acción elimina todos los vecinos, turnos e historial. No se puede deshacer.',
+                        () => DatabaseSeeder.clearDatabase(),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSizes.xl),
+                Center(
+                  child: Column(
+                    children: [
+                      Text('Rondón 1.0', style: context.textTheme.bodySmall),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Guardia vecinal, datos en tu dispositivo.',
+                        style: context.textTheme.bodySmall?.copyWith(
+                          color: AppColors.onSurfaceMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
 
-  // 4. Action Handlers & Async Callbacks
-  void _refreshAllBlocs() {
+  void _refreshAllCubits() {
     if (!mounted) return;
     context.read<NeighborsCubit>().loadNeighbors();
     context.read<BaseSquadsCubit>().loadBaseSquads();
     context.read<ShiftTemplatesCubit>().loadShiftTemplates();
-    context.read<ShiftsCubit>().loadTodayShifts();
+    context.read<ShiftsCubit>().loadDashboard();
   }
 
   void _showMinDaysDialog(BuildContext dialogContext) {
     final controller = TextEditingController(text: _minDays.toString());
     dialogContext.showThemedDialog(
-      title: const Text('Días de Descanso'),
-      content: AppTextField(
-        label: 'Mínimo de días',
-        controller: controller,
-        keyboardType: TextInputType.number,
-        hint: 'Ej: 3',
+      title: const Text('Días de descanso'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Cuántos días completos debe descansar un vecino entre dos guardias.',
+            style: context.textTheme.bodySmall,
+          ),
+          const SizedBox(height: AppSizes.md),
+          AppTextField(
+            label: 'Días mínimos',
+            controller: controller,
+            keyboardType: TextInputType.number,
+            hint: 'Ej: 3',
+          ),
+        ],
       ),
       actions: [
         AppButton.tertiary(
-          label: 'CANCELAR',
+          label: 'Cancelar',
           onPressed: () => Navigator.pop(dialogContext),
         ),
         AppButton.primary(
-          label: 'GUARDAR',
+          label: 'Guardar',
           onPressed: () async {
-            final val = int.tryParse(controller.text) ?? 3;
-            await _settingsRepo.setMinDaysBetweenShifts(val);
+            final value = int.tryParse(controller.text);
+            if (value == null || value < 0 || value > 30) {
+              ScaffoldMessenger.of(dialogContext).showSnackBar(
+                const SnackBar(
+                  content: Text('Usa un número entre 0 y 30 días.'),
+                ),
+              );
+              return;
+            }
+            await _settingsRepo.setMinDaysBetweenShifts(value);
             if (!mounted) return;
-            setState(() => _minDays = val);
+            setState(() => _minDays = value);
             if (!dialogContext.mounted) return;
             Navigator.pop(dialogContext);
           },
@@ -179,74 +238,261 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  void _showTimeDialog(BuildContext dialogContext, bool isMorning) {
+  void _showTimeDialog(BuildContext dialogContext, {required bool isMorning}) {
     final initialTime = isMorning ? _morningTime : _eveningTime;
     final parts = initialTime.split(':');
-    final time = TimeOfDay(hour: int.parse(parts[0]), minute: int.parse(parts[1]));
+    final time = TimeOfDay(
+      hour: int.parse(parts[0]),
+      minute: int.parse(parts[1]),
+    );
 
     showTimePicker(
       context: dialogContext,
       initialTime: time,
-      builder: (ctx, child) {
-        return Theme(
-          data: ctx.theme.copyWith(
-            colorScheme: ctx.colorScheme.copyWith(
-              surface: AppColors.surfaceContainerHigh,
+      builder: (context, child) => Theme(
+        data: context.theme.copyWith(
+          timePickerTheme: TimePickerThemeData(
+            backgroundColor: AppColors.surfaceContainerHigh,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppSizes.radiusLg),
+              side: const BorderSide(color: AppColors.outlineSoft),
             ),
+            dialBackgroundColor: AppColors.surfaceContainerLow,
+            hourMinuteColor: AppColors.surfaceContainerLow,
+            dayPeriodColor: AppColors.primarySoft,
           ),
-          child: child!,
-        );
-      },
+        ),
+        child: child!,
+      ),
     ).then((picked) async {
-      if (picked != null) {
-        final newTime = '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
-        if (isMorning) {
-          await _settingsRepo.setMorningNotificationTime(newTime);
-          if (!mounted) return;
-          setState(() => _morningTime = newTime);
-        } else {
-          await _settingsRepo.setEveningNotificationTime(newTime);
-          if (!mounted) return;
-          setState(() => _eveningTime = newTime);
-        }
+      if (picked == null) return;
+      final newTime =
+          '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+      if (isMorning) {
+        await _settingsRepo.setMorningNotificationTime(newTime);
+        if (!mounted) return;
+        setState(() => _morningTime = newTime);
+      } else {
+        await _settingsRepo.setEveningNotificationTime(newTime);
+        if (!mounted) return;
+        setState(() => _eveningTime = newTime);
       }
     });
   }
 
-  void _confirmAction(BuildContext dialogContext, String title, String message, Future<void> Function() action) {
+  void _confirmAction(
+    BuildContext dialogContext,
+    String title,
+    String message,
+    Future<void> Function() action,
+  ) {
     final messenger = ScaffoldMessenger.of(dialogContext);
     dialogContext.showThemedDialog(
       title: Text(title),
       content: Text(message),
       actions: [
         AppButton.tertiary(
-          label: 'CANCELAR',
+          label: 'Cancelar',
           onPressed: () => Navigator.pop(dialogContext),
         ),
-        AppButton.primary(
-          label: 'CONFIRMAR',
+        AppButton.danger(
+          label: 'Confirmar',
           onPressed: () async {
             Navigator.pop(dialogContext);
             await action();
-            messenger.showSnackBar(
-              SnackBar(content: Text('Operación exitosa: $title')),
-            );
+            _refreshAllCubits();
+            messenger.showSnackBar(SnackBar(content: Text('Listo: $title')));
           },
         ),
       ],
     );
   }
+}
 
-  // 5. Helper UI Builders / Sub-widgets
-  Widget _buildSectionHeader(BuildContext context, String title) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-      child: Text(
-        title.toUpperCase(),
-        style: context.design.labelCaps.copyWith(
-          color: context.colorScheme.primary,
+class _Section extends StatelessWidget {
+  final String title;
+  final String description;
+  final List<Widget> children;
+
+  const _Section({
+    required this.title,
+    required this.description,
+    required this.children,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSizes.lg,
+              AppSizes.lg,
+              AppSizes.lg,
+              AppSizes.sm,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: context.textTheme.titleMedium),
+                const SizedBox(height: 2),
+                Text(description, style: context.textTheme.bodySmall),
+              ],
+            ),
+          ),
+          for (final child in children) child,
+          const SizedBox(height: AppSizes.xs),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingRow extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String value;
+  final String subtitle;
+  final VoidCallback onTap;
+  final bool danger;
+
+  const _SettingRow({
+    required this.icon,
+    required this.title,
+    required this.value,
+    required this.subtitle,
+    required this.onTap,
+    this.danger = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final tint = danger ? AppColors.error : AppColors.primary;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSizes.lg,
+          vertical: AppSizes.md,
+        ),
+        child: Row(
+          children: [
+            _IconBox(icon: icon, color: tint),
+            const SizedBox(width: AppSizes.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: context.textTheme.bodyLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(subtitle, style: context.textTheme.bodySmall),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSizes.sm),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSizes.sm,
+                vertical: 4,
+              ),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(AppSizes.radiusFull),
+                border: Border.all(color: AppColors.outlineSoft),
+              ),
+              child: Text(
+                value,
+                style: context.textTheme.labelSmall?.copyWith(
+                  color: danger ? AppColors.error : AppColors.onSurfaceVariant,
+                ),
+              ),
+            ),
+            const SizedBox(width: AppSizes.xs),
+            const Icon(
+              Icons.chevron_right,
+              size: 18,
+              color: AppColors.onSurfaceMuted,
+            ),
+          ],
         ),
       ),
+    );
+  }
+}
+
+class _SwitchRow extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  const _SwitchRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSizes.lg,
+        vertical: AppSizes.sm,
+      ),
+      child: Row(
+        children: [
+          _IconBox(icon: icon, color: AppColors.primary),
+          const SizedBox(width: AppSizes.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: context.textTheme.bodyLarge?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(subtitle, style: context.textTheme.bodySmall),
+              ],
+            ),
+          ),
+          Switch(value: value, onChanged: onChanged),
+        ],
+      ),
+    );
+  }
+}
+
+class _IconBox extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+
+  const _IconBox({required this.icon, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 38,
+      height: 38,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(AppSizes.radiusMd),
+        border: Border.all(color: color.withValues(alpha: 0.2)),
+      ),
+      child: Icon(icon, color: color, size: 19),
     );
   }
 }

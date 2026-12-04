@@ -35,7 +35,7 @@ void main() {
     final db = await appDatabase.database;
     final templates = await db.query('shift_templates');
     final templateId = templates.first['id'] as String;
-    
+
     // Insert a dedicated test neighbor with balance = 0 to make test deterministic
     const neighborId = 'n-shift-test';
     await db.insert('neighbors', {
@@ -79,7 +79,11 @@ void main() {
     expect(updatedShift.isRight(), true);
     expect(updatedShift.getOrElse(() => null)?.status, ShiftStatus.auditado);
 
-    final neighborCheck = await db.query('neighbors', where: 'id = ?', whereArgs: [neighborId]);
+    final neighborCheck = await db.query(
+      'neighbors',
+      where: 'id = ?',
+      whereArgs: [neighborId],
+    );
     expect(neighborCheck.first['balance'], -1);
   });
 }

@@ -25,7 +25,11 @@ class AuditParams extends Equatable {
   final Map<String, AttendanceStatus> attendanceMap;
   final String? notes;
 
-  const AuditParams({required this.shiftId, required this.attendanceMap, this.notes});
+  const AuditParams({
+    required this.shiftId,
+    required this.attendanceMap,
+    this.notes,
+  });
 
   @override
   List<Object?> get props => [shiftId, attendanceMap, notes];

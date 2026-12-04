@@ -36,9 +36,9 @@ CREATE TABLE shift_templates (
     name TEXT NOT NULL, -- Ej: "Turno Temprano", "Turno Madrugada"
     start_time TEXT NOT NULL, -- Formato "HH:mm" (ej. "22:00")
     end_time TEXT NOT NULL, -- Formato "HH:mm" (ej. "02:00")
-    allowed_gender TEXT NOT NULL CHECK (allowed_gender IN ('SOLO_MUJERES', 'SOLO_HOMBRES', 'MIXTO')),
+    allowed_gender TEXT NOT NULL CHECK (allowed_gender IN ('FEMALE_ONLY', 'MALE_ONLY', 'MIXED')),
     target_quota INTEGER NOT NULL CHECK (target_quota > 0), -- Cupo requerido (ej. 3)
-    min_active_profiles INTEGER NOT NULL DEFAULT 1 CHECK (min_active_profiles >= 0), -- Mínimo con perfil ACTIVO
+    min_active_profiles INTEGER NOT NULL DEFAULT 1 CHECK (min_active_profiles >= 0), -- Mínimo con perfil ACTIVE
     display_order INTEGER NOT NULL DEFAULT 0,
     is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1))
 );
@@ -57,8 +57,8 @@ CREATE TABLE neighbors (
     id TEXT PRIMARY KEY, -- UUID v4
     full_name TEXT NOT NULL,
     phone TEXT, -- Para generación de enlaces wa.me
-    gender TEXT NOT NULL CHECK (gender IN ('MASCULINO', 'FEMENINO')),
-    operational_profile TEXT NOT NULL CHECK (operational_profile IN ('ACTIVO', 'APOYO')),
+    gender TEXT NOT NULL CHECK (gender IN ('MALE', 'FEMALE')),
+    operational_profile TEXT NOT NULL CHECK (operational_profile IN ('ACTIVE', 'SUPPORT')),
     base_squad_id TEXT,
     balance INTEGER NOT NULL DEFAULT 0, -- 0=Al día, +N=Crédito, -N=Deuda
     is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
@@ -86,7 +86,7 @@ CREATE TABLE shift_assignments (
     is_substitute INTEGER NOT NULL DEFAULT 0 CHECK (is_substitute IN (0, 1)),
     substitute_for_neighbor_id TEXT, -- ID del vecino original ausente si aplica
     attendance_status TEXT NOT NULL DEFAULT 'PENDIENTE' CHECK (attendance_status IN ('PENDIENTE', 'PRESENTE', 'FALTA')),
-    effective_operational_profile TEXT NOT NULL CHECK (effective_operational_profile IN ('ACTIVO', 'APOYO')),
+    effective_operational_profile TEXT NOT NULL CHECK (effective_operational_profile IN ('ACTIVE', 'SUPPORT')),
     balance_impacted INTEGER NOT NULL DEFAULT 0 CHECK (balance_impacted IN (0, 1)),
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     FOREIGN KEY (scheduled_shift_id) REFERENCES scheduled_shifts(id) ON DELETE CASCADE,
@@ -128,6 +128,7 @@ END;
 
 -- Índices de Rendimiento
 CREATE INDEX idx_shifts_date ON scheduled_shifts(date);
+CREATE UNIQUE INDEX idx_shifts_date_template ON scheduled_shifts(date, shift_template_id);
 CREATE INDEX idx_assignments_neighbor ON shift_assignments(neighbor_id);
 CREATE INDEX idx_assignments_shift ON shift_assignments(scheduled_shift_id);
 CREATE INDEX idx_assignments_neighbor_shift ON shift_assignments(neighbor_id, scheduled_shift_id);
@@ -139,9 +140,12 @@ CREATE INDEX idx_neighbors_active ON neighbors(is_active);
 
 ## 2. Notas de Evolución y Roadmap Futuro
 
+> [!IMPORTANT] Versión actual del esquema: **3**
+> La versión 3 añade `idx_shifts_date_template`, un índice único por fecha y plantilla. La migración elimina duplicados históricos antes de crearlo. La versión 2 normalizó los valores de género, perfil operativo y política de género a inglés (`MALE`, `FEMALE`, `ACTIVE`, `SUPPORT`, `FEMALE_ONLY`, `MALE_ONLY`, `MIXED`). Los estados de turno y asistencia conservan sus valores en español porque son parte del contrato visible del flujo de trabajo.
+
 ### Gestión de Indisponibilidad / Vacaciones (Planificado para futuras versiones)
 * **Requisito identificado:** Actualmente, las ausencias temporales o vacaciones de un vecino se manejan marcando `is_active = 0`, lo cual lo retira completamente del sistema operativo.
-* **Propuesta futura:** Añadir una tabla dedicada `neighbor_unavailabilities` (`id`, `neighbor_id`, `start_date`, `end_date`, `reason`) para permitir que el motor de asignación automática evite programar guardias durante períodos vacacionales o licencias médicas sin perder su estado activo ni su historial en las cuadrillas base.
+* **Propuesta futura:** Añadir una tabla dedicada `neighbor_unavailabilities` (`id`, `neighbor_id`, `start_date`, `end_date`, `reason`) para permitir que el motor de asignación automática evite programar guardias durante períodos vacacionales o licencias médicas sin perder su estado ACTIVE ni su historial en las cuadrillas base.
 
 ---
 
@@ -149,8 +153,8 @@ CREATE INDEX idx_neighbors_active ON neighbors(is_active);
 
 ```dart
 enum Gender {
-  masculino('MASCULINO'),
-  femenino('FEMENINO');
+  male('MALE'),
+  female('FEMALE');
 
   final String value;
   const Gender(this.value);
@@ -160,8 +164,8 @@ enum Gender {
 }
 
 enum OperationalProfile {
-  activo('ACTIVO'),
-  apoyo('APOYO');
+  active('ACTIVE'),
+  support('SUPPORT');
 
   final String value;
   const OperationalProfile(this.value);
@@ -171,9 +175,9 @@ enum OperationalProfile {
 }
 
 enum AllowedGenderPolicy {
-  soloMujeres('SOLO_MUJERES'),
-  soloHombres('SOLO_HOMBRES'),
-  mixto('MIXTO');
+  soloMujeres('FEMALE_ONLY'),
+  soloHombres('MALE_ONLY'),
+  mixto('MIXED');
 
   final String value;
   const AllowedGenderPolicy(this.value);
@@ -348,17 +352,24 @@ class ScheduledShiftEntity {
     this.assignments = const [],
   });
 
-  int get currentCount => assignments.length;
-  
-  int get activeProfilesCount => assignments
-      .where((a) => a.effectiveOperationalProfile == OperationalProfile.activo)
+  /// Asignaciones que todavía ocupan una plaza. Una falta permanece en la
+  /// tabla para el ledger, pero ya no cuenta como cobertura.
+  List<ShiftAssignmentEntity> get effectiveAssignments =>
+      assignments.where((a) => a.attendanceStatus != AttendanceStatus.falta).toList();
+
+  int get currentCount => effectiveAssignments.length;
+
+  int get activeProfilesCount => effectiveAssignments
+      .where((a) => a.effectiveOperationalProfile == OperationalProfile.active)
       .length;
 
   bool get meetsSecurityRequirements =>
       template == null || activeProfilesCount >= template!.minActiveProfiles;
 
   bool get isUnderQuota =>
-      template != null && assignments.length < template!.targetQuota;
+      template != null && currentCount < template!.targetQuota;
+
+  bool get isCoverageDeficit => isUnderQuota || !meetsSecurityRequirements;
 }
 ```
 

@@ -13,16 +13,23 @@ class NeighborRepositoryImpl implements INeighborRepository {
   NeighborRepositoryImpl({required this.appDatabase});
 
   @override
-  Future<Either<Failure, List<NeighborEntity>>> getAllNeighbors({bool onlyActive = true}) async {
+  Future<Either<Failure, List<NeighborEntity>>> getAllNeighbors({
+    bool onlyActive = true,
+  }) async {
     try {
       final db = await appDatabase.database;
-      AppLogger.read('NEIGHBORS', 'Fetching all neighbors (onlyActive: $onlyActive)');
+      AppLogger.read(
+        'NEIGHBORS',
+        'Fetching all neighbors (onlyActive: $onlyActive)',
+      );
       final result = await db.query(
         'neighbors',
         where: onlyActive ? 'is_active = 1' : null,
         orderBy: 'full_name ASC',
       );
-      final neighbors = result.map((map) => NeighborEntity.fromMap(map)).toList();
+      final neighbors = result
+          .map((map) => NeighborEntity.fromMap(map))
+          .toList();
       return Right(neighbors);
     } catch (e) {
       return Left(DatabaseFailure(e.toString()));
@@ -34,7 +41,11 @@ class NeighborRepositoryImpl implements INeighborRepository {
     try {
       final db = await appDatabase.database;
       AppLogger.read('NEIGHBORS', 'Fetching neighbor by ID: $id');
-      final result = await db.query('neighbors', where: 'id = ?', whereArgs: [id]);
+      final result = await db.query(
+        'neighbors',
+        where: 'id = ?',
+        whereArgs: [id],
+      );
       if (result.isNotEmpty) {
         return Right(NeighborEntity.fromMap(result.first));
       }
@@ -61,7 +72,12 @@ class NeighborRepositoryImpl implements INeighborRepository {
     try {
       final db = await appDatabase.database;
       AppLogger.update('NEIGHBORS', 'Updating neighbor ID: ${neighbor.id}');
-      await db.update('neighbors', neighbor.toMap(), where: 'id = ?', whereArgs: [neighbor.id]);
+      await db.update(
+        'neighbors',
+        neighbor.toMap(),
+        where: 'id = ?',
+        whereArgs: [neighbor.id],
+      );
       return const Right(null);
     } catch (e) {
       return Left(DatabaseFailure(e.toString()));
@@ -90,7 +106,10 @@ class NeighborRepositoryImpl implements INeighborRepository {
   }) async {
     try {
       final db = await appDatabase.database;
-      AppLogger.create('LEDGER', 'Updating balance for neighbor $neighborId by $delta (Reason: ${reason.value})');
+      AppLogger.create(
+        'LEDGER',
+        'Updating balance for neighbor $neighborId by $delta (Reason: ${reason.value})',
+      );
       await db.transaction((txn) async {
         await txn.insert('balance_ledger_records', {
           'id': const Uuid().v4(),
@@ -108,25 +127,34 @@ class NeighborRepositoryImpl implements INeighborRepository {
   }
 
   @override
-  Future<Either<Failure, List<BalanceLedgerRecordEntity>>> getLedgerHistory(String neighborId) async {
+  Future<Either<Failure, List<BalanceLedgerRecordEntity>>> getLedgerHistory(
+    String neighborId,
+  ) async {
     try {
       final db = await appDatabase.database;
-      AppLogger.read('LEDGER', 'Fetching ledger history for neighbor: $neighborId');
+      AppLogger.read(
+        'LEDGER',
+        'Fetching ledger history for neighbor: $neighborId',
+      );
       final results = await db.query(
         'balance_ledger_records',
         where: 'neighbor_id = ?',
         whereArgs: [neighborId],
         orderBy: 'created_at DESC',
       );
-      final list = results.map((map) => BalanceLedgerRecordEntity(
-        id: map['id'] as String,
-        neighborId: map['neighbor_id'] as String,
-        scheduledShiftId: map['scheduled_shift_id'] as String?,
-        delta: map['delta'] as int,
-        reason: LedgerReason.fromString(map['reason'] as String),
-        notes: map['notes'] as String?,
-        createdAt: DateTime.parse(map['created_at'] as String),
-      )).toList();
+      final list = results
+          .map(
+            (map) => BalanceLedgerRecordEntity(
+              id: map['id'] as String,
+              neighborId: map['neighbor_id'] as String,
+              scheduledShiftId: map['scheduled_shift_id'] as String?,
+              delta: map['delta'] as int,
+              reason: LedgerReason.fromString(map['reason'] as String),
+              notes: map['notes'] as String?,
+              createdAt: DateTime.parse(map['created_at'] as String),
+            ),
+          )
+          .toList();
       return Right(list);
     } catch (e) {
       return Left(DatabaseFailure(e.toString()));

@@ -1,56 +1,110 @@
-import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:equatable/equatable.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:intl/intl.dart';
+
+import 'package:rondon/features/neighbors/domain/entities/neighbor.dart';
 import 'package:rondon/features/shifts/domain/entities/scheduled_shift.dart';
 import 'package:rondon/features/shifts/domain/repositories/shift_repository.dart';
-import 'package:rondon/features/shifts/domain/usecases/generate_cycle_schedule.dart';
 import 'package:rondon/features/shifts/domain/usecases/audit_shift_attendance.dart';
 import 'package:rondon/features/shifts/domain/usecases/execute_substitution.dart';
+import 'package:rondon/features/shifts/domain/usecases/generate_cycle_schedule.dart';
 import 'package:rondon/features/shifts/domain/usecases/get_replacement_candidates.dart';
-import 'package:rondon/features/neighbors/domain/entities/neighbor.dart';
 
-abstract class ShiftsState extends Equatable {
-  const ShiftsState();
-  @override
-  List<Object?> get props => [];
-}
-
-class ShiftsInitial extends ShiftsState {}
-class ShiftsLoading extends ShiftsState {}
-class ShiftsLoaded extends ShiftsState {
+/// One shift state shared by the dashboard, the calendar and the replacement
+/// sheet. Each view owns its own slice so opening the calendar can never
+/// overwrite "today" or the pending-audit list.
+class ShiftsState extends Equatable {
   final List<ScheduledShiftEntity> todayShifts;
+  final List<ScheduledShiftEntity> rangeShifts;
   final List<ScheduledShiftEntity> pendingAuditShifts;
-  final DateTime date;
-  const ShiftsLoaded({
-    required this.todayShifts,
+  final List<NeighborCandidate> replacementCandidates;
+  final bool dashboardLoading;
+  final bool rangeLoading;
+  final bool candidatesLoading;
+  final DateTime? rangeStart;
+  final DateTime? rangeEnd;
+  final String? replacementShiftId;
+  final String? errorMessage;
+  final String? successMessage;
+
+  const ShiftsState({
+    this.todayShifts = const [],
+    this.rangeShifts = const [],
     this.pendingAuditShifts = const [],
-    required this.date,
+    this.replacementCandidates = const [],
+    this.dashboardLoading = false,
+    this.rangeLoading = false,
+    this.candidatesLoading = false,
+    this.rangeStart,
+    this.rangeEnd,
+    this.replacementShiftId,
+    this.errorMessage,
+    this.successMessage,
   });
-  @override
-  List<Object> get props => [todayShifts, pendingAuditShifts, date];
 
-  @override
-  String toString() {
-    return 'ShiftsLoaded(today: ${todayShifts.length}, pending: ${pendingAuditShifts.length}, date: $date)';
+  bool get isLoading => dashboardLoading || rangeLoading || candidatesLoading;
+  bool get hasPendingAudit => pendingAuditShifts.isNotEmpty;
+
+  ShiftsState copyWith({
+    List<ScheduledShiftEntity>? todayShifts,
+    List<ScheduledShiftEntity>? rangeShifts,
+    List<ScheduledShiftEntity>? pendingAuditShifts,
+    List<NeighborCandidate>? replacementCandidates,
+    bool? dashboardLoading,
+    bool? rangeLoading,
+    bool? candidatesLoading,
+    DateTime? rangeStart,
+    DateTime? rangeEnd,
+    String? replacementShiftId,
+    String? errorMessage,
+    String? successMessage,
+    bool clearError = false,
+    bool clearSuccess = false,
+    bool clearCandidates = false,
+  }) {
+    return ShiftsState(
+      todayShifts: todayShifts ?? this.todayShifts,
+      rangeShifts: rangeShifts ?? this.rangeShifts,
+      pendingAuditShifts: pendingAuditShifts ?? this.pendingAuditShifts,
+      replacementCandidates: clearCandidates
+          ? const []
+          : (replacementCandidates ?? this.replacementCandidates),
+      dashboardLoading: dashboardLoading ?? this.dashboardLoading,
+      rangeLoading: rangeLoading ?? this.rangeLoading,
+      candidatesLoading: candidatesLoading ?? this.candidatesLoading,
+      rangeStart: rangeStart ?? this.rangeStart,
+      rangeEnd: rangeEnd ?? this.rangeEnd,
+      replacementShiftId: clearCandidates
+          ? null
+          : (replacementShiftId ?? this.replacementShiftId),
+      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+      successMessage: clearSuccess
+          ? null
+          : (successMessage ?? this.successMessage),
+    );
   }
-}
-class ShiftsSuccess extends ShiftsState {
-  final String message;
-  const ShiftsSuccess(this.message);
-  @override
-  List<Object> get props => [message];
-}
-class ShiftsError extends ShiftsState {
-  final String message;
-  const ShiftsError(this.message);
-  @override
-  List<Object> get props => [message];
-}
 
-class ReplacementCandidatesLoaded extends ShiftsState {
-  final List<NeighborCandidate> candidates;
-  const ReplacementCandidatesLoaded(this.candidates);
   @override
-  List<Object> get props => [candidates];
+  List<Object?> get props => [
+    todayShifts,
+    rangeShifts,
+    pendingAuditShifts,
+    replacementCandidates,
+    dashboardLoading,
+    rangeLoading,
+    candidatesLoading,
+    rangeStart,
+    rangeEnd,
+    replacementShiftId,
+    errorMessage,
+    successMessage,
+  ];
+
+  @override
+  String toString() =>
+      'ShiftsState(today: ${todayShifts.length}, range: ${rangeShifts.length}, '
+      'pending: ${pendingAuditShifts.length}, dashboardLoading: $dashboardLoading, '
+      'rangeLoading: $rangeLoading, candidatesLoading: $candidatesLoading)';
 }
 
 class ShiftsCubit extends Cubit<ShiftsState> {
@@ -66,88 +120,181 @@ class ShiftsCubit extends Cubit<ShiftsState> {
     required this.auditShiftAttendance,
     required this.executeSubstitution,
     required this.getReplacementCandidates,
-  }) : super(ShiftsInitial());
+  }) : super(const ShiftsState());
 
-  Future<void> loadTodayShifts() async {
-    emit(ShiftsLoading());
+  Future<void> loadDashboard() async {
+    emit(state.copyWith(dashboardLoading: true, clearError: true));
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final farPast = DateTime(2000);
     final yesterday = today.subtract(const Duration(days: 1));
-    
-    final todayResult = await repository.getShiftsByDateRange(today, today);
-    final pastResult = await repository.getShiftsByDateRange(farPast, yesterday);
-    
-    todayResult.fold(
-      (failure) => emit(ShiftsError(failure.message)),
-      (todayShifts) {
-        pastResult.fold(
-          (_) => emit(ShiftsLoaded(todayShifts: todayShifts, date: today)),
-          (allPastShifts) {
-            final pending = allPastShifts.where((s) => s.status != ShiftStatus.auditado).toList();
-            emit(ShiftsLoaded(
-              todayShifts: todayShifts,
-              pendingAuditShifts: pending,
-              date: today,
-            ));
-          },
-        );
-      },
+    final historyStart = today.subtract(const Duration(days: 45));
+
+    final results = await Future.wait([
+      repository.getShiftsByDateRange(today, today),
+      repository.getShiftsByDateRange(historyStart, yesterday),
+    ]);
+
+    final todayResult = results[0];
+    final pastResult = results[1];
+
+    if (todayResult.isLeft()) {
+      emit(
+        state.copyWith(
+          dashboardLoading: false,
+          errorMessage: todayResult.fold(
+            (failure) => failure.message,
+            (_) => null,
+          ),
+        ),
+      );
+      return;
+    }
+    if (pastResult.isLeft()) {
+      emit(
+        state.copyWith(
+          dashboardLoading: false,
+          errorMessage: pastResult.fold(
+            (failure) => failure.message,
+            (_) => null,
+          ),
+        ),
+      );
+      return;
+    }
+
+    final todayShifts = todayResult.getOrElse(() => []);
+    final pastShifts = pastResult.getOrElse(() => []);
+    final pending =
+        pastShifts
+            .where((shift) => shift.status != ShiftStatus.auditado)
+            .toList()
+          ..sort((a, b) => b.date.compareTo(a.date));
+
+    emit(
+      state.copyWith(
+        dashboardLoading: false,
+        todayShifts: todayShifts,
+        pendingAuditShifts: pending,
+        clearError: true,
+      ),
     );
   }
 
-  Future<void> loadShiftsRange(DateTime start, DateTime end) async {
-    emit(ShiftsLoading());
+  Future<void> loadRange(DateTime start, DateTime end) async {
+    emit(
+      state.copyWith(
+        rangeLoading: true,
+        rangeStart: start,
+        rangeEnd: end,
+        clearError: true,
+      ),
+    );
+
     final result = await repository.getShiftsByDateRange(start, end);
     result.fold(
-      (failure) => emit(ShiftsError(failure.message)),
-      (shifts) => emit(ShiftsLoaded(todayShifts: shifts, date: start)),
+      (failure) => emit(
+        state.copyWith(rangeLoading: false, errorMessage: failure.message),
+      ),
+      (shifts) => emit(
+        state.copyWith(
+          rangeLoading: false,
+          rangeShifts: shifts,
+          clearError: true,
+        ),
+      ),
     );
   }
 
   Future<void> generateShiftsRange(DateTime startDate, DateTime endDate) async {
-    emit(ShiftsLoading());
-    final result = await generateCycleSchedule(GenerateParams(
-      startDate: startDate,
-      endDate: endDate,
-    ));
+    emit(
+      state.copyWith(rangeLoading: true, clearError: true, clearSuccess: true),
+    );
+    final result = await generateCycleSchedule(
+      GenerateParams(startDate: startDate, endDate: endDate),
+    );
 
-    result.fold(
-      (failure) => emit(ShiftsError(failure.message)),
-      (_) {
-        emit(const ShiftsSuccess('Planificación generada con éxito'));
-        loadTodayShifts();
+    await result.fold(
+      (failure) async => emit(
+        state.copyWith(rangeLoading: false, errorMessage: failure.message),
+      ),
+      (_) async {
+        final formatter = DateFormat('d MMM', 'es_ES');
+        emit(
+          state.copyWith(
+            rangeLoading: false,
+            successMessage:
+                'Planificación lista del ${formatter.format(startDate)} al ${formatter.format(endDate)}.',
+          ),
+        );
+        await loadRange(startDate, endDate);
+        await loadDashboard();
       },
     );
   }
 
-  Future<void> auditShift({required String shiftId, required Map<String, AttendanceStatus> attendanceMap, String? notes}) async {
-    emit(ShiftsLoading());
-    final result = await auditShiftAttendance(AuditParams(
-      shiftId: shiftId,
-      attendanceMap: attendanceMap,
-      notes: notes,
-    ));
+  Future<void> auditShift({
+    required String shiftId,
+    required Map<String, AttendanceStatus> attendanceMap,
+    String? notes,
+  }) async {
+    emit(
+      state.copyWith(
+        dashboardLoading: true,
+        clearError: true,
+        clearSuccess: true,
+      ),
+    );
+    final result = await auditShiftAttendance(
+      AuditParams(shiftId: shiftId, attendanceMap: attendanceMap, notes: notes),
+    );
 
-    result.fold(
-      (failure) => emit(ShiftsError(failure.message)),
-      (_) {
-        emit(const ShiftsSuccess('Asistencia auditada correctamente'));
-        loadTodayShifts();
+    await result.fold(
+      (failure) async => emit(
+        state.copyWith(dashboardLoading: false, errorMessage: failure.message),
+      ),
+      (_) async {
+        emit(
+          state.copyWith(
+            dashboardLoading: false,
+            successMessage:
+                'Asistencia auditada. Los balances ya están al día.',
+          ),
+        );
+        await _refreshVisibleSlices();
       },
     );
   }
 
-  Future<void> loadReplacementCandidates({required String shiftId, required String originalNeighborId}) async {
-    emit(ShiftsLoading());
-    final result = await getReplacementCandidates(ReplacementParams(
-      shiftId: shiftId,
-      originalNeighborId: originalNeighborId,
-    ));
+  Future<void> loadReplacementCandidates({
+    required String shiftId,
+    required String originalNeighborId,
+  }) async {
+    emit(
+      state.copyWith(
+        candidatesLoading: true,
+        clearCandidates: true,
+        replacementShiftId: shiftId,
+        clearError: true,
+      ),
+    );
+    final result = await getReplacementCandidates(
+      ReplacementParams(
+        shiftId: shiftId,
+        originalNeighborId: originalNeighborId,
+      ),
+    );
 
     result.fold(
-      (failure) => emit(ShiftsError(failure.message)),
-      (candidates) => emit(ReplacementCandidatesLoaded(candidates)),
+      (failure) => emit(
+        state.copyWith(candidatesLoading: false, errorMessage: failure.message),
+      ),
+      (candidates) => emit(
+        state.copyWith(
+          candidatesLoading: false,
+          replacementCandidates: candidates,
+          clearError: true,
+        ),
+      ),
     );
   }
 
@@ -157,20 +304,57 @@ class ShiftsCubit extends Cubit<ShiftsState> {
     String? substituteNeighborId,
     required OperationalProfile effectiveProfile,
   }) async {
-    emit(ShiftsLoading());
-    final result = await executeSubstitution(SubstitutionParams(
-      shiftId: shiftId,
-      originalNeighborId: originalNeighborId,
-      substituteNeighborId: substituteNeighborId,
-      effectiveProfile: effectiveProfile,
-    ));
+    emit(
+      state.copyWith(
+        candidatesLoading: true,
+        clearError: true,
+        clearSuccess: true,
+      ),
+    );
+    final result = await executeSubstitution(
+      SubstitutionParams(
+        shiftId: shiftId,
+        originalNeighborId: originalNeighborId,
+        substituteNeighborId: substituteNeighborId,
+        effectiveProfile: effectiveProfile,
+      ),
+    );
 
-    result.fold(
-      (failure) => emit(ShiftsError(failure.message)),
-      (_) {
-        emit(const ShiftsSuccess('Sustitución realizada con éxito'));
-        loadTodayShifts();
+    await result.fold(
+      (failure) async => emit(
+        state.copyWith(candidatesLoading: false, errorMessage: failure.message),
+      ),
+      (_) async {
+        final message = substituteNeighborId == null
+            ? 'Turno marcado con déficit. El ausente ya tiene su penalización.'
+            : 'Sustitución confirmada. El refuerzo está asignado.';
+        emit(
+          state.copyWith(
+            candidatesLoading: false,
+            successMessage: message,
+            clearCandidates: true,
+          ),
+        );
+        await _refreshVisibleSlices();
       },
     );
+  }
+
+  void dismissMessage() {
+    if (state.errorMessage == null && state.successMessage == null) return;
+    emit(state.copyWith(clearError: true, clearSuccess: true));
+  }
+
+  void clearReplacementCandidates() {
+    emit(state.copyWith(clearCandidates: true, clearError: true));
+  }
+
+  Future<void> _refreshVisibleSlices() async {
+    final start = state.rangeStart;
+    final end = state.rangeEnd;
+    if (start != null && end != null) {
+      await loadRange(start, end);
+    }
+    await loadDashboard();
   }
 }

@@ -12,7 +12,11 @@ class SettingsRepositoryImpl implements ISettingsRepository {
   Future<Either<Failure, int>> getMinDaysBetweenShifts() async {
     try {
       final db = await appDatabase.database;
-      final result = await db.query('app_settings', where: 'key = ?', whereArgs: ['min_days_between_shifts']);
+      final result = await db.query(
+        'app_settings',
+        where: 'key = ?',
+        whereArgs: ['min_days_between_shifts'],
+      );
       if (result.isNotEmpty) {
         return Right(int.parse(result.first['value'] as String));
       }
@@ -26,7 +30,12 @@ class SettingsRepositoryImpl implements ISettingsRepository {
   Future<Either<Failure, void>> setMinDaysBetweenShifts(int days) async {
     try {
       final db = await appDatabase.database;
-      await db.update('app_settings', {'value': days.toString()}, where: 'key = ?', whereArgs: ['min_days_between_shifts']);
+      await db.update(
+        'app_settings',
+        {'value': days.toString()},
+        where: 'key = ?',
+        whereArgs: ['min_days_between_shifts'],
+      );
       return const Right(null);
     } catch (e) {
       return Left(DatabaseFailure(e.toString()));
@@ -37,7 +46,11 @@ class SettingsRepositoryImpl implements ISettingsRepository {
   Future<Either<Failure, bool>> getAllowUnderQuota() async {
     try {
       final db = await appDatabase.database;
-      final result = await db.query('app_settings', where: 'key = ?', whereArgs: ['allow_under_quota']);
+      final result = await db.query(
+        'app_settings',
+        where: 'key = ?',
+        whereArgs: ['allow_under_quota'],
+      );
       if (result.isNotEmpty) {
         return Right((result.first['value'] as String) == '1');
       }
@@ -51,7 +64,12 @@ class SettingsRepositoryImpl implements ISettingsRepository {
   Future<Either<Failure, void>> setAllowUnderQuota(bool allow) async {
     try {
       final db = await appDatabase.database;
-      await db.update('app_settings', {'value': allow ? '1' : '0'}, where: 'key = ?', whereArgs: ['allow_under_quota']);
+      await db.update(
+        'app_settings',
+        {'value': allow ? '1' : '0'},
+        where: 'key = ?',
+        whereArgs: ['allow_under_quota'],
+      );
       return const Right(null);
     } catch (e) {
       return Left(DatabaseFailure(e.toString()));
@@ -62,7 +80,11 @@ class SettingsRepositoryImpl implements ISettingsRepository {
   Future<Either<Failure, String>> getMorningNotificationTime() async {
     try {
       final db = await appDatabase.database;
-      final result = await db.query('app_settings', where: 'key = ?', whereArgs: ['notification_time_morning']);
+      final result = await db.query(
+        'app_settings',
+        where: 'key = ?',
+        whereArgs: ['notification_time_morning'],
+      );
       if (result.isNotEmpty) return Right(result.first['value'] as String);
       return const Right('08:00');
     } catch (e) {
@@ -74,7 +96,12 @@ class SettingsRepositoryImpl implements ISettingsRepository {
   Future<Either<Failure, void>> setMorningNotificationTime(String time) async {
     try {
       final db = await appDatabase.database;
-      await db.update('app_settings', {'value': time}, where: 'key = ?', whereArgs: ['notification_time_morning']);
+      await db.update(
+        'app_settings',
+        {'value': time},
+        where: 'key = ?',
+        whereArgs: ['notification_time_morning'],
+      );
       return const Right(null);
     } catch (e) {
       return Left(DatabaseFailure(e.toString()));
@@ -85,7 +112,11 @@ class SettingsRepositoryImpl implements ISettingsRepository {
   Future<Either<Failure, String>> getEveningNotificationTime() async {
     try {
       final db = await appDatabase.database;
-      final result = await db.query('app_settings', where: 'key = ?', whereArgs: ['notification_time_evening']);
+      final result = await db.query(
+        'app_settings',
+        where: 'key = ?',
+        whereArgs: ['notification_time_evening'],
+      );
       if (result.isNotEmpty) return Right(result.first['value'] as String);
       return const Right('20:00');
     } catch (e) {
@@ -97,7 +128,12 @@ class SettingsRepositoryImpl implements ISettingsRepository {
   Future<Either<Failure, void>> setEveningNotificationTime(String time) async {
     try {
       final db = await appDatabase.database;
-      await db.update('app_settings', {'value': time}, where: 'key = ?', whereArgs: ['notification_time_evening']);
+      await db.update(
+        'app_settings',
+        {'value': time},
+        where: 'key = ?',
+        whereArgs: ['notification_time_evening'],
+      );
       return const Right(null);
     } catch (e) {
       return Left(DatabaseFailure(e.toString()));

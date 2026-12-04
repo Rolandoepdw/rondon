@@ -32,7 +32,12 @@ class NeighborsState extends Equatable {
   }
 
   @override
-  List<Object?> get props => [neighbors, ledgerHistory, isLoading, errorMessage];
+  List<Object?> get props => [
+    neighbors,
+    ledgerHistory,
+    isLoading,
+    errorMessage,
+  ];
 
   @override
   String toString() {
@@ -46,11 +51,15 @@ class NeighborsCubit extends Cubit<NeighborsState> {
   NeighborsCubit({required this.repository}) : super(const NeighborsState());
 
   Future<void> loadNeighbors() async {
-    emit(state.copyWith(isLoading: true));
-    final result = await repository.getAllNeighbors(onlyActive: true);
+    emit(state.copyWith(isLoading: true, errorMessage: null));
+    // The directory must include inactive neighbors, otherwise they can never
+    // be found again to reactivate them. Scheduling still filters them out.
+    final result = await repository.getAllNeighbors(onlyActive: false);
     result.fold(
-      (failure) => emit(state.copyWith(isLoading: false, errorMessage: failure.message)),
-      (neighbors) => emit(state.copyWith(isLoading: false, neighbors: neighbors)),
+      (failure) =>
+          emit(state.copyWith(isLoading: false, errorMessage: failure.message)),
+      (neighbors) =>
+          emit(state.copyWith(isLoading: false, neighbors: neighbors)),
     );
   }
 
@@ -58,7 +67,8 @@ class NeighborsCubit extends Cubit<NeighborsState> {
     emit(state.copyWith(isLoading: true));
     final result = await repository.createNeighbor(neighbor);
     result.fold(
-      (failure) => emit(state.copyWith(isLoading: false, errorMessage: failure.message)),
+      (failure) =>
+          emit(state.copyWith(isLoading: false, errorMessage: failure.message)),
       (_) => loadNeighbors(),
     );
   }
@@ -67,7 +77,8 @@ class NeighborsCubit extends Cubit<NeighborsState> {
     emit(state.copyWith(isLoading: true));
     final result = await repository.updateNeighbor(neighbor);
     result.fold(
-      (failure) => emit(state.copyWith(isLoading: false, errorMessage: failure.message)),
+      (failure) =>
+          emit(state.copyWith(isLoading: false, errorMessage: failure.message)),
       (_) => loadNeighbors(),
     );
   }
@@ -76,7 +87,8 @@ class NeighborsCubit extends Cubit<NeighborsState> {
     emit(state.copyWith(isLoading: true));
     final result = await repository.deleteNeighbor(id);
     result.fold(
-      (failure) => emit(state.copyWith(isLoading: false, errorMessage: failure.message)),
+      (failure) =>
+          emit(state.copyWith(isLoading: false, errorMessage: failure.message)),
       (_) => loadNeighbors(),
     );
   }
@@ -85,8 +97,10 @@ class NeighborsCubit extends Cubit<NeighborsState> {
     emit(state.copyWith(isLoading: true, ledgerHistory: []));
     final result = await repository.getLedgerHistory(neighborId);
     result.fold(
-      (failure) => emit(state.copyWith(isLoading: false, errorMessage: failure.message)),
-      (history) => emit(state.copyWith(isLoading: false, ledgerHistory: history)),
+      (failure) =>
+          emit(state.copyWith(isLoading: false, errorMessage: failure.message)),
+      (history) =>
+          emit(state.copyWith(isLoading: false, ledgerHistory: history)),
     );
   }
 }

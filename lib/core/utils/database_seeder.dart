@@ -1,4 +1,5 @@
 import 'dart:math';
+
 import 'package:uuid/uuid.dart';
 import 'package:rondon/database/app_database.dart';
 import 'package:rondon/core/utils/app_logger.dart';
@@ -82,27 +83,111 @@ class DatabaseSeeder {
       }
 
       // 3. Vecinos (60 personas)
-      AppLogger.create('SEEDER', 'Seeding 60 neighbors and their ledger history...');
-      final firstNames = ['Juan', 'María', 'Carlos', 'Ana', 'Luis', 'Elena', 'Pedro', 'Sofía', 'Miguel', 'Lucía', 'Jorge', 'Carmen', 'Roberto', 'Isabel', 'Fernando', 'Rosa', 'Antonio', 'Silvia', 'Manuel', 'Beatriz', 'Ricardo', 'Teresa', 'Francisco', 'Patricia', 'Daniela', 'Julio', 'Esther', 'Hugo', 'Alicia', 'Victor'];
-      final lastNames = ['Pérez', 'García', 'Rodríguez', 'Martínez', 'López', 'Sánchez', 'Gómez', 'Díaz', 'Fernández', 'Ruiz', 'Morales', 'Castro', 'Ortiz', 'Silva', 'Vega', 'Ramos', 'Flores', 'Reyes', 'Castillo', 'Jiménez', 'Moreno', 'Molina', 'Ortega', 'Delgado', 'Ríos', 'Peralta', 'Luna', 'Medina', 'Guzmán', 'Navarro'];
+      AppLogger.create(
+        'SEEDER',
+        'Seeding 60 neighbors and their ledger history...',
+      );
+      final maleNames = [
+        'Juan',
+        'Carlos',
+        'Luis',
+        'Pedro',
+        'Miguel',
+        'Jorge',
+        'Roberto',
+        'Fernando',
+        'Antonio',
+        'Manuel',
+        'Ricardo',
+        'Francisco',
+        'Julio',
+        'Hugo',
+        'Víctor',
+        'Daniel',
+        'Andrés',
+        'Pablo',
+        'Sergio',
+        'Álvaro',
+      ];
+      final femaleNames = [
+        'María',
+        'Ana',
+        'Elena',
+        'Sofía',
+        'Lucía',
+        'Carmen',
+        'Isabel',
+        'Rosa',
+        'Silvia',
+        'Beatriz',
+        'Teresa',
+        'Patricia',
+        'Daniela',
+        'Esther',
+        'Alicia',
+        'Clara',
+        'Marta',
+        'Laura',
+        'Nuria',
+        'Irene',
+      ];
+      final lastNames = [
+        'Pérez',
+        'García',
+        'Rodríguez',
+        'Martínez',
+        'López',
+        'Sánchez',
+        'Gómez',
+        'Díaz',
+        'Fernández',
+        'Ruiz',
+        'Morales',
+        'Castro',
+        'Ortiz',
+        'Silva',
+        'Vega',
+        'Ramos',
+        'Flores',
+        'Reyes',
+        'Castillo',
+        'Jiménez',
+        'Moreno',
+        'Molina',
+        'Ortega',
+        'Delgado',
+        'Ríos',
+        'Peralta',
+        'Luna',
+        'Medina',
+        'Guzmán',
+        'Navarro',
+      ];
 
       for (int i = 0; i < 60; i++) {
         final nId = uuid.v4();
-        final firstName = firstNames[random.nextInt(firstNames.length)];
-        final lastName = lastNames[random.nextInt(lastNames.length)];
         final isMale = random.nextBool();
+        final names = isMale ? maleNames : femaleNames;
+        final firstName = names[random.nextInt(names.length)];
+        final lastName = lastNames[random.nextInt(lastNames.length)];
         final isActive = random.nextDouble() > 0.25; // 75% activos
-        final squadId = i < 40 ? squadIds[i ~/ 4] : null; // Primeros 40 en cuadrillas (4 por cuadrilla)
-        
+        final squadId = i < 30
+            ? squadIds[i ~/ 3]
+            : null; // 30 personas en 10 cuadrillas de 3
+        final gender = isMale ? 'MALE' : 'FEMALE';
+        final profile = isActive ? 'ACTIVE' : 'SUPPORT';
+
         int initialBalance = 0;
-        if (random.nextDouble() > 0.7) initialBalance = -random.nextInt(4) - 1; // Algunos con deuda
+        if (random.nextDouble() > 0.7) {
+          initialBalance = -random.nextInt(4) - 1; // Algunos con deuda
+        }
 
         await txn.insert('neighbors', {
           'id': nId,
           'full_name': '$firstName $lastName ${i + 1}',
           'phone': '555-${1000 + i}',
-          'gender': isMale ? 'MALE' : 'FEMALE',
-          'operational_profile': isActive ? 'ACTIVE' : 'SUPPORT',
+          'gender': gender,
+          'operational_profile': profile,
           'base_squad_id': squadId,
           'balance': 0, // Initialized at 0; triggers will update it if ledger records are inserted
           'is_active': 1,
@@ -120,7 +205,10 @@ class DatabaseSeeder {
           });
         }
       }
-      AppLogger.info('SEEDER', 'Database seeding process finished successfully');
+      AppLogger.info(
+        'SEEDER',
+        'Database seeding process finished successfully',
+      );
     });
   }
 }

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+
+import 'package:rondon/core/theme/app_colors.dart';
 import 'package:rondon/core/theme/app_sizes.dart';
 import 'package:rondon/core/theme/theme_context_ext.dart';
 import 'package:rondon/core/widgets/app_badge.dart';
@@ -18,126 +20,178 @@ class ShiftTemplatesPage extends StatefulWidget {
 }
 
 class _ShiftTemplatesPageState extends State<ShiftTemplatesPage> {
-  // 1. Keys, Controllers & Local State
-
-  // 2. Lifecycle Methods
   @override
   void initState() {
     super.initState();
     context.read<ShiftTemplatesCubit>().loadShiftTemplates();
   }
 
-  // 3. Build Method
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<ShiftTemplatesCubit, ShiftTemplatesState>(
       builder: (context, state) {
         if (state is ShiftTemplatesLoading) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
+          return const Center(child: CircularProgressIndicator());
+        }
+
+        if (state is ShiftTemplatesError) {
+          return AppEmptyState(
+            icon: Icons.error_outline,
+            title: 'No se pudieron cargar las plantillas',
+            description: state.message,
+            action: AppButton.primary(
+              label: 'Reintentar',
+              onPressed: () =>
+                  context.read<ShiftTemplatesCubit>().loadShiftTemplates(),
+            ),
           );
-        } else if (state is ShiftTemplatesLoaded) {
-          final isEmpty = state.templates.isEmpty;
+        }
+
+        if (state is ShiftTemplatesLoaded) {
+          final templates = state.templates;
+          final isEmpty = templates.isEmpty;
+
           return Scaffold(
+            backgroundColor: Colors.transparent,
             body: isEmpty
                 ? AppEmptyState(
                     icon: Icons.alarm_off_outlined,
-                    title: 'Sin plantillas',
-                    description: 'Define los horarios de las guardias para automatizar la planificación.',
+                    title: 'Aún no hay plantillas',
+                    description: 'Define los horarios de las guardias para que el motor pueda planificar.',
                     action: AppButton.primary(
-                      label: 'CREAR PLANTILLA',
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const ShiftTemplateFormPage()),
-                      ),
+                      label: 'Crear plantilla',
+                      icon: Icons.add_alarm,
+                      onPressed: () => _openForm(context),
                     ),
                   )
-                : _buildList(context, state.templates),
+                : ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSizes.lg,
+                      AppSizes.sm,
+                      AppSizes.lg,
+                      AppSizes.xxl,
+                    ),
+                    itemCount: templates.length + 1,
+                    separatorBuilder: (_, _) =>
+                        const SizedBox(height: AppSizes.sm),
+                    itemBuilder: (context, index) {
+                      if (index == 0) {
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: AppSizes.xs),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${templates.length} turno${templates.length == 1 ? '' : 's'} disponible${templates.length == 1 ? '' : 's'}',
+                                  style: context.textTheme.bodySmall,
+                                ),
+                              ),
+                              AppButton.tertiary(
+                                label: 'Nueva plantilla',
+                                icon: Icons.add,
+                                onPressed: () => _openForm(context),
+                              ),
+                            ],
+                          ),
+                        );
+                      }
+                      return _TemplateCard(template: templates[index - 1]);
+                    },
+                  ),
             floatingActionButton: isEmpty
                 ? null
                 : FloatingActionButton(
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const ShiftTemplateFormPage()),
-                    ),
+                    onPressed: () => _openForm(context),
+                    tooltip: 'Crear plantilla',
                     child: const Icon(Icons.add_alarm),
                   ),
           );
-        } else if (state is ShiftTemplatesError) {
-          return Scaffold(
-            body: Center(child: Text('Error: ${state.message}')),
-          );
         }
-        return const Scaffold(
-          body: Center(child: Text('Cargando plantillas...')),
-        );
+
+        return const SizedBox.shrink();
       },
     );
   }
 
-  // 4. Action Handlers & Async Callbacks
-  void _showDeleteConfirmation(BuildContext context, ShiftTemplateEntity template) {
+  void _openForm(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const ShiftTemplateFormPage()),
+    );
+  }
+}
+
+class _TemplateCard extends StatelessWidget {
+  final ShiftTemplateEntity template;
+
+  const _TemplateCard({required this.template});
+
+  @override
+  Widget build(BuildContext context) {
+    return AppShiftCard(
+      title: template.name,
+      timeRange: '${template.startTime} – ${template.endTime}',
+      detailIcon: Icons.tune,
+      details: [
+        '${template.targetQuota} personas',
+        '${template.minActiveProfiles} activo${template.minActiveProfiles == 1 ? '' : 's'} mínimo',
+        template.allowedGender.displayName,
+      ],
+      badges: [
+        AppBadge(
+          label: template.isActive ? 'Activa' : 'Inactiva',
+          type: template.isActive ? AppBadgeType.success : AppBadgeType.error,
+        ),
+      ],
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            icon: const Icon(Icons.edit_outlined, size: 19),
+            tooltip: 'Editar plantilla',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => ShiftTemplateFormPage(template: template),
+              ),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(
+              Icons.delete_outline,
+              size: 19,
+              color: AppColors.error,
+            ),
+            tooltip: 'Desactivar plantilla',
+            onPressed: () => _confirmDelete(context),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _confirmDelete(BuildContext context) {
     context.showThemedDialog(
-      title: const Text('Eliminar Plantilla'),
-      content: Text('¿Deseas eliminar la plantilla "${template.name}"? Esta acción no afectará las guardias ya generadas.'),
+      title: const Text('Desactivar plantilla'),
+      content: Text(
+        'La plantilla "${template.name}" dejará de usarse en nuevas planificaciones. '
+        'Los turnos ya generados se conservan.',
+      ),
       actions: [
         AppButton.tertiary(
-          label: 'CANCELAR',
+          label: 'Cancelar',
           onPressed: () => Navigator.pop(context),
         ),
-        AppButton.primary(
-          label: 'ELIMINAR',
+        AppButton.danger(
+          label: 'Desactivar',
           onPressed: () {
-            context.read<ShiftTemplatesCubit>().removeShiftTemplate(template.id);
+            context.read<ShiftTemplatesCubit>().removeShiftTemplate(
+              template.id,
+            );
             Navigator.pop(context);
           },
         ),
       ],
-    );
-  }
-
-  // 5. Helper UI Builders / Sub-widgets
-  Widget _buildList(BuildContext context, List<ShiftTemplateEntity> templates) {
-    return ListView.builder(
-      padding: const EdgeInsets.all(AppSizes.md),
-      itemCount: templates.length,
-      itemBuilder: (context, index) {
-        final template = templates[index];
-        return AppShiftCard(
-          title: template.name,
-          timeRange: '${template.startTime} - ${template.endTime}',
-          details: [
-            'Cupo objetivo: ${template.targetQuota} personas',
-            'Mínimo de activos: ${template.minActiveProfiles}',
-          ],
-          badges: [
-            AppBadge(
-              label: template.allowedGender.value,
-              type: AppBadgeType.info,
-            ),
-            if (!template.isActive)
-              const AppBadge(label: 'INACTIVA', type: AppBadgeType.error)
-            else
-              const AppBadge(label: 'ACTIVA', type: AppBadgeType.success),
-          ],
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              IconButton(
-                icon: const Icon(Icons.edit_outlined, size: 20),
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => ShiftTemplateFormPage(template: template)),
-                ),
-              ),
-              IconButton(
-                icon: const Icon(Icons.delete_outline, size: 20, color: Colors.redAccent),
-                onPressed: () => _showDeleteConfirmation(context, template),
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 }

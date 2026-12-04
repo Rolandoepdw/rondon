@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
-import '../theme/app_colors.dart';
-import '../theme/app_sizes.dart';
+
+import 'package:rondon/core/theme/app_colors.dart';
+import 'package:rondon/core/theme/app_sizes.dart';
 
 class AppCard extends StatelessWidget {
   final Widget child;
@@ -26,20 +27,19 @@ class AppCard extends StatelessWidget {
       padding: margin ?? EdgeInsets.zero,
       child: Material(
         color: color ?? AppColors.surfaceContainer,
-        clipBehavior: onTap != null ? Clip.antiAlias : Clip.none,
+        clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppSizes.radiusLg),
           side: showBorder
-              ? BorderSide(
-                  color: AppColors.outlineVariant.withAlpha(76),
-                  width: 1,
-                )
+              ? const BorderSide(color: AppColors.outlineSoft, width: 1)
               : BorderSide.none,
         ),
         child: InkWell(
           onTap: onTap,
+          hoverColor: AppColors.surfaceContainerHigh.withValues(alpha: 0.5),
+          splashColor: AppColors.primary.withValues(alpha: 0.06),
           child: Padding(
-            padding: padding ?? const EdgeInsets.all(AppSizes.md),
+            padding: padding ?? const EdgeInsets.all(AppSizes.containerPadding),
             child: child,
           ),
         ),

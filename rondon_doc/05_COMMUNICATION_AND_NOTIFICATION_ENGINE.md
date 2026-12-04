@@ -47,19 +47,24 @@ La comunicación se basa en **despacho asistido hacia WhatsApp**:
 
 ## 3. Notificaciones Locales (Admin)
 
-El sistema programa alarmas locales para asegurar el cumplimiento de los procesos:
+La app guarda dos horarios de referencia:
 
-> [!IMPORTANT] Programación de Alertas
-> 1. **Mañana (08:00 AM):** Disparar auditoría de la noche anterior.
-> 2. **Tarde (20:00 PM):** Disparar envío de recordatorios para la noche actual.
+> [!IMPORTANT] Horarios configurables
+> 1. **Mañana (08:00 por defecto):** referencia para cerrar la auditoría de la noche anterior.
+> 2. **Tarde (20:00 por defecto):** referencia para enviar los recordatorios de la noche actual.
+>
+> En esta versión el envío es **asistido**: la app prepara el mensaje y abre WhatsApp. Los horarios se guardan en `app_settings` y se muestran en Ajustes, pero no programan alarmas automáticas del sistema. La inicialización de notificaciones locales es tolerante a fallos y nunca bloquea el arranque.
 
 ---
 
 ## 4. Implementación Técnica
 
-- **Lanzador de URLs:** Uso de `url_launcher` para esquemas `https://wa.me/` y `whatsapp://send`.
-- **Sanitización:** Normalización de números telefónicos (remover caracteres no numéricos, añadir código de país).
-- **Fallback:** Si WhatsApp no está instalado, se ofrece "Copiar al portapapeles".
+- **Lanzador de URLs:** `url_launcher` para `https://wa.me/` y `whatsapp://send`.
+- **Sanitización:** se eliminan caracteres no numéricos del teléfono antes de construir `wa.me`.
+- **Fallback:** si `whatsapp://` falla, se intenta `https://wa.me/`.
+- **Errores:** la interfaz captura el fallo del lanzador y muestra un snackbar; no deja una excepción asíncrona sin manejar.
+- **Mensaje individual:** incluye fecha, horario, compañeros de turno y rol (titular o refuerzo).
+- **Mensaje de grupo:** lista solo a las personas que ocupan plaza; excluye faltas ya registradas.
 
 Ver también:
 - [[04_ADMIN_INTERFACE_AND_UX_FLOWS#2.1. Pantalla 1: Dashboard / Vista de Hoy (HomeScreen)|Acciones desde Dashboard]]

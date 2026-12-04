@@ -8,6 +8,9 @@ abstract class IBaseSquadRepository {
   Future<Either<Failure, void>> createSquad(BaseSquadEntity squad);
   Future<Either<Failure, void>> updateSquad(BaseSquadEntity squad);
   Future<Either<Failure, void>> deleteSquad(String id);
-  Future<Either<Failure, void>> addNeighborToSquad(String neighborId, String squadId);
+  Future<Either<Failure, void>> addNeighborToSquad(
+    String neighborId,
+    String squadId,
+  );
   Future<Either<Failure, void>> removeNeighborFromSquad(String neighborId);
 }

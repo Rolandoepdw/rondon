@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
-import '../theme/app_colors.dart';
-import '../theme/app_sizes.dart';
-import '../theme/app_text_styles.dart';
-import 'app_card.dart';
+
+import 'package:rondon/core/theme/app_colors.dart';
+import 'package:rondon/core/theme/app_sizes.dart';
+import 'package:rondon/core/theme/theme_context_ext.dart';
+import 'package:rondon/core/widgets/app_card.dart';
 
 class AppShiftCard extends StatelessWidget {
   final String title;
@@ -13,6 +14,8 @@ class AppShiftCard extends StatelessWidget {
   final VoidCallback? onMenuPressed;
   final Widget? trailing;
   final bool isDisabled;
+  final IconData detailIcon;
+  final Color? accentColor;
 
   const AppShiftCard({
     super.key,
@@ -24,40 +27,70 @@ class AppShiftCard extends StatelessWidget {
     this.onMenuPressed,
     this.trailing,
     this.isDisabled = false,
+    this.detailIcon = Icons.person_outline,
+    this.accentColor,
   });
 
   @override
   Widget build(BuildContext context) {
     return Opacity(
-      opacity: isDisabled ? 0.6 : 1.0,
+      opacity: isDisabled ? 0.55 : 1.0,
       child: AppCard(
-        margin: const EdgeInsets.symmetric(vertical: AppSizes.sm),
-        padding: const EdgeInsets.all(AppSizes.md),
+        padding: EdgeInsets.zero,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildHeader(context),
-            const SizedBox(height: AppSizes.md),
-            _buildDetails(context),
-            if (badges != null && badges!.isNotEmpty) ...[
-              const SizedBox(height: AppSizes.md),
-              Wrap(
-                spacing: AppSizes.sm,
-                runSpacing: AppSizes.xs,
-                children: badges!,
+            Container(
+              height: 3,
+              decoration: BoxDecoration(
+                color: accentColor ?? AppColors.primary,
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(AppSizes.radiusLg),
+                ),
               ),
-            ],
-            if (actions != null && actions!.isNotEmpty) ...[
-              const SizedBox(height: AppSizes.md),
-              const Divider(height: 1, color: AppColors.outlineVariant),
-              const SizedBox(height: AppSizes.md),
-              Row(
-                children: actions!.map((a) => Expanded(child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: AppSizes.xs),
-                  child: a,
-                ))).toList(),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(AppSizes.containerPadding),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildHeader(context),
+                  const SizedBox(height: AppSizes.sm),
+                  _buildTime(context),
+                  if (details != null && details!.isNotEmpty) ...[
+                    const SizedBox(height: AppSizes.md),
+                    Wrap(
+                      spacing: AppSizes.sm,
+                      runSpacing: AppSizes.sm,
+                      children: details!
+                          .map(
+                            (detail) =>
+                                _DetailPill(icon: detailIcon, text: detail),
+                          )
+                          .toList(),
+                    ),
+                  ],
+                  if (badges != null && badges!.isNotEmpty) ...[
+                    const SizedBox(height: AppSizes.md),
+                    Wrap(
+                      spacing: AppSizes.sm,
+                      runSpacing: AppSizes.xs,
+                      children: badges!,
+                    ),
+                  ],
+                  if (actions != null && actions!.isNotEmpty) ...[
+                    const SizedBox(height: AppSizes.md),
+                    const Divider(),
+                    const SizedBox(height: AppSizes.sm),
+                    Wrap(
+                      spacing: AppSizes.sm,
+                      runSpacing: AppSizes.sm,
+                      children: actions!,
+                    ),
+                  ],
+                ],
               ),
-            ],
+            ),
           ],
         ),
       ),
@@ -66,14 +99,23 @@ class AppShiftCard extends StatelessWidget {
 
   Widget _buildHeader(BuildContext context) {
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
-          child: Text(
-            title,
-            style: AppTextStyles.titleMd,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: context.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              if (trailing == null && onMenuPressed == null)
+                const SizedBox.shrink(),
+            ],
           ),
         ),
         if (trailing != null)
@@ -81,51 +123,56 @@ class AppShiftCard extends StatelessWidget {
         else if (onMenuPressed != null)
           IconButton(
             onPressed: onMenuPressed,
-            icon: const Icon(Icons.more_vert, size: AppSizes.lg),
-            color: AppColors.onSurfaceVariant,
+            icon: const Icon(Icons.more_horiz, size: 20),
+            color: AppColors.onSurfaceMuted,
+            tooltip: 'Más opciones',
           ),
       ],
     );
   }
 
-  Widget _buildDetails(BuildContext context) {
-    return Column(
+  Widget _buildTime(BuildContext context) {
+    return Row(
       children: [
-        _DetailItem(icon: Icons.schedule, text: timeRange, isHighlight: true),
-        if (details != null)
-          ...details!.map((d) => _DetailItem(icon: Icons.info_outline, text: d)),
+        const Icon(Icons.schedule, size: 16, color: AppColors.primary),
+        const SizedBox(width: AppSizes.sm),
+        Text(
+          timeRange,
+          style: context.textTheme.bodyMedium?.copyWith(
+            fontWeight: FontWeight.w600,
+            color: AppColors.onSurfaceVariant,
+          ),
+        ),
       ],
     );
   }
 }
 
-class _DetailItem extends StatelessWidget {
+class _DetailPill extends StatelessWidget {
   final IconData icon;
   final String text;
-  final bool isHighlight;
 
-  const _DetailItem({
-    required this.icon,
-    required this.text,
-    this.isHighlight = false,
-  });
+  const _DetailPill({required this.icon, required this.text});
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSizes.xs),
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: AppSizes.sm, vertical: 5),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppSizes.radiusFull),
+        border: Border.all(color: AppColors.outlineSoft),
+      ),
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            icon,
-            size: 18,
-            color: isHighlight ? AppColors.primary : AppColors.onSurfaceMuted,
-          ),
-          const SizedBox(width: AppSizes.md),
-          Expanded(
-            child: Text(
-              text,
-              style: isHighlight ? AppTextStyles.bodyLg : AppTextStyles.bodySm,
+          Icon(icon, size: 14, color: AppColors.onSurfaceMuted),
+          const SizedBox(width: AppSizes.xs),
+          Text(
+            text,
+            style: context.textTheme.bodySmall?.copyWith(
+              color: AppColors.onSurfaceVariant,
+              fontSize: 12,
             ),
           ),
         ],

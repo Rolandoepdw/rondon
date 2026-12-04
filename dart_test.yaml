@@ -1,0 +1,3 @@
+# The integration tests share a single local SQLite file (the app's real
+# persistence), so they must run one file at a time.
+concurrency: 1

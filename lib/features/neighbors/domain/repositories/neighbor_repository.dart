@@ -14,10 +14,25 @@ enum LedgerReason {
 
   static LedgerReason fromString(String val) =>
       LedgerReason.values.firstWhere((e) => e.value == val);
+
+  String get displayName {
+    switch (this) {
+      case LedgerReason.inasistencia:
+        return 'Inasistencia';
+      case LedgerReason.coberturaVoluntaria:
+        return 'Cobertura voluntaria';
+      case LedgerReason.recuperacionDeuda:
+        return 'Deuda recuperada';
+      case LedgerReason.ajusteManualAdmin:
+        return 'Ajuste del administrador';
+    }
+  }
 }
 
 abstract class INeighborRepository {
-  Future<Either<Failure, List<NeighborEntity>>> getAllNeighbors({bool onlyActive = true});
+  Future<Either<Failure, List<NeighborEntity>>> getAllNeighbors({
+    bool onlyActive = true,
+  });
   Future<Either<Failure, NeighborEntity?>> getNeighborById(String id);
   Future<Either<Failure, void>> createNeighbor(NeighborEntity neighbor);
   Future<Either<Failure, void>> updateNeighbor(NeighborEntity neighbor);
@@ -29,5 +44,7 @@ abstract class INeighborRepository {
     String? shiftId,
     String? notes,
   });
-  Future<Either<Failure, List<BalanceLedgerRecordEntity>>> getLedgerHistory(String neighborId);
+  Future<Either<Failure, List<BalanceLedgerRecordEntity>>> getLedgerHistory(
+    String neighborId,
+  );
 }

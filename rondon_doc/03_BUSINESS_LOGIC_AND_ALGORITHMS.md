@@ -4,106 +4,106 @@ tags:
   - algorithms
   - substitution-engine
 created: 2026-08-29
+updated: 2026-12-03
 ---
 
 # 03. Lógica de Negocio y Algoritmos del Dominio
 
 ## 1. Validación de Periodos de Descanso (Rest-Period Invariant)
 
-Para evitar la sobrecarga y el agotamiento de los vecinos, ninguna asignación (sea planificada, sustitución o recuperación de deuda) puede violar la ventana de descanso configurada.
+Para evitar la sobrecarga y el agotamiento, ninguna asignación (planificada, sustitución o recuperación) puede violar la ventana de descanso configurada.
 
-### 1.1. Definición Matemática
-Sea $T$ la fecha objetivo (`targetDate`) de la guardia a asignar, y sea $D_{min}$ el parámetro global `min_days_between_shifts` (por defecto $3$ días).
+### 1.1. Definición
 
-Un vecino $v$ es **temporalmente elegible** si y solo si:
-$$\forall s \in \text{Asignaciones}(v): |\text{Fecha}(s) - T| > D_{min}$$
+Sea $T$ la fecha objetivo (`targetDate`) y $D_{min}$ el parámetro global `min_days_between_shifts` (por defecto $3$).
 
-Esto garantiza automáticamente que:
-1. No haya guardias en días consecutivos ($|T_1 - T_2| \ne 1$).
-2. No haya guardias en días alternos ($|T_1 - T_2| \ne 2$).
-3. Exista un búfer de al menos $D_{min}$ días completos libres antes y después de la fecha objetivo.
+Un vecino $v$ es **temporalmente elegible** si y solo si, para cada fecha $F$ en la que ya está comprometido:
+
+$$\bigl|F - T\bigr| > D_{min}$$
+
+Consecuencias:
+
+1. No hay guardias en días consecutivos ($|T_1-T_2|=1$).
+2. No hay guardias en días alternos ($|T_1-T_2|=2$).
+3. Con $D_{min}=3$ quedan **3 días completos libres**; la siguiente guardia puede ser el cuarto día.
+4. La comprobación es **bidireccional** y cuenta tanto el pasado como las guardias futuras ya planificadas.
+5. Se cuentan las asignaciones `PENDIENTE` y `PRESENTE`; solo una `FALTA` registrada libera la fecha.
+6. Una misma persona no puede ocupar dos turnos de la misma fecha.
+
+El motor implementa esta regla en `SchedulePlanner._passesRest`, que recibe todas las fechas de trabajo existentes y generadas.
 
 ---
 
 ## 2. Motor de Clasificación y Búsqueda de Candidatos (Substitution Engine)
 
-Cuando un vecino titular causa baja o se necesita un refuerzo, el sistema evalúa a todos los vecinos activos del sistema aplicando un filtro de tres etapas: **Elegibilidad Fuerte**, **Regla de Seguridad** y **Ordenamiento por Equidad**.
+Cuando un titular causa baja o se necesita un refuerzo, `GetReplacementCandidates` evalúa a todos los vecinos activos.
 
 ```mermaid
 graph TD
-    A[Vecinos Activos Totales] --> B[ETAPA 1: Filtros Fuertes]
-    B --> C{Descanso suficiente?}
-    B --> D{No asignado hoy?}
-    B --> E{Compatibilidad Género?}
-    C & D & E --> F[ETAPA 2: Simulación Seguridad]
-    F --> G{Mantiene min_active_profiles?}
-    G --> H[ETAPA 3: Ordenamiento Equidad]
-    H --> I[1. Vecinos con Deuda]
-    H --> J[2. Mayor descanso acumulado]
-    H --> K[3. Balance Neutro vs Crédito]
+    A[Vecinos activos] --> B[Excluir al titular y a quienes ya están en el turno]
+    B --> C[Compatibilidad de género]
+    C --> D[Descanso: |fecha - T| > Dmin]
+    D --> E[Ordenar por equidad]
+    E --> F[1. Deuda de guardias]
+    F --> G[2. Mayor descanso]
+    G --> H[3. Alfabético]
 ```
 
-### 2.1. Resolución del Perfil Operativo Efectivo
-Antes de validar la seguridad del turno, se calcula el `effective_operational_profile` del candidato en ese turno específico:
+### 2.1. Compatibilidad de género
 
-> [!RULE] Lógica de Excepción por Género
-> SI `Plantilla.allowed_gender == 'SOLO_HOMBRES'` Y `Candidato.gender == 'FEMENINO'` ENTONCES:
->    `effective_profile = OperationalProfile.APOYO`
-> SINO:
->    `effective_profile = Candidato.operational_profile`
+| Política del turno | Quién puede entrar | Perfil efectivo |
+| :--- | :--- | :--- |
+| `FEMALE_ONLY` | Solo mujeres | El perfil real de la vecina |
+| `MALE_ONLY` | Hombres y mujeres | Las mujeres entran como `SUPPORT` |
+| `MIXED` | Todos | El perfil real |
 
-### 2.2. Función de Puntuación para Ordenamiento (Sorting Comparator)
+La regla de excepción solo existe para una mujer en un turno `MALE_ONLY`; nunca se permite un hombre en un turno `FEMALE_ONLY`.
 
-Para ordenar los candidatos elegibles de forma determinista y justa:
+### 2.2. Ordenamiento
 
-```dart
-int compareCandidates(
-  NeighborCandidate a,
-  NeighborCandidate b,
-  DateTime targetDate,
-) {
-  // CRITERIO 1: Saldo de guardias (Los deudores van primero para pagar)
-  if (a.neighbor.balance != b.neighbor.balance) {
-    return a.neighbor.balance.compareTo(b.neighbor.balance);
-  }
+1. **Deuda:** menor `balance` primero (los deudores pagan).
+2. **Descanso:** quien lleva más tiempo sin guardia va antes.
+3. **Alfabético:** desempate estable.
 
-  // CRITERIO 2: Días desde la última guardia realizada (Mayor tiempo de descanso va primero)
-  final daysSinceLastA = a.lastShiftDate != null 
-      ? targetDate.difference(a.lastShiftDate!).inDays 
-      : 9999; 
-  final daysSinceLastB = b.lastShiftDate != null 
-      ? targetDate.difference(b.lastShiftDate!).inDays 
-      : 9999;
-
-  if (daysSinceLastA != daysSinceLastB) {
-    return daysSinceLastB.compareTo(daysSinceLastA); 
-  }
-
-  // CRITERIO 3: Desempate por orden alfabético
-  return a.neighbor.fullName.compareTo(b.neighbor.fullName);
-}
-```
+Si el turno está por debajo de `min_active_profiles`, el orden pone primero a los `ACTIVE` para no sacrificar seguridad por equidad.
 
 ---
 
 ## 3. Algoritmo de Generación de Calendario Cíclico
 
-El Administrador puede generar la planificación para un rango de fechas (ej. 1 mes / 30 días). El algoritmo combina la rotación de **Cuadrillas Base** con la **inyección de deudores** en vacantes.
+El administrador elige un rango y el motor crea los turnos que faltan. El algoritmo es idempotente: pedir el mismo rango dos veces no duplica nada.
 
-### 3.1. Procedimiento Paso a Paso
+### 3.1. Preparación
 
-1. **Definir Rango:** Desde `startDate` hasta `endDate`.
-2. **Iterar por cada Día ($D$):**
-   * Por cada `ShiftTemplate` activa:
-     1. Crear instancia `ScheduledShift` con estado `PLANIFICADO`.
-     2. **Asignación de Cuadrilla Base:**
-        * Buscar la siguiente `BaseSquad` en el turno rotativo asociada a esta plantilla.
-        * Si cumple el descanso de sus miembros: Asignar como titulares.
-     3. **Cobertura de Vacantes:**
-        * Calcular vacantes: $V = \text{target\_quota} - \text{Asignados}$.
-        * Si $V > 0$: Invocar al Substitution Engine para candidatos con deuda.
-     4. **Verificación de Seguridad:**
-        * Si $\text{Activos} < \text{min\_active\_profiles}$: Reemplazar miembros `APOYO` por `ACTIVO` elegibles.
+1. Cargar plantillas activas, cuadrillas, vecinos activos y `min_days_between_shifts`.
+2. Consultar los turnos existentes en una ventana ampliada: `[inicio - (Dmin + 1), fin + (Dmin + 1)]`.
+3. Construir:
+   - `existingShiftKeys`: pares `fecha|plantilla` que ya existen dentro del rango solicitado.
+   - `existingWorkDates`: todas las fechas de trabajo por vecino, incluyendo turnos vecinos fuera del rango que afectan el descanso.
+4. Ignorar asignaciones `FALTA` en `existingWorkDates`.
+
+### 3.2. Por cada día y plantilla
+
+1. Si `fecha|plantilla` ya existe, no se crea otro turno.
+2. **Cuadrilla base:** recorrer las cuadrillas elegibles en orden rotativo. Una cuadrilla es elegible si:
+   - está asociada a la plantilla (o es de rotación general);
+   - tiene al menos un miembro activo, compatible con el género y con descanso suficiente.
+3. Seleccionar hasta `target_quota` miembros de la cuadrilla, priorizando `ACTIVE`.
+4. **Vacantes:** completar con el resto de vecinos activos elegibles, ordenados por deuda, descanso y nombre.
+5. **Seguridad:** si el turno no alcanza `min_active_profiles`, intentar sustituir a una persona `SUPPORT` por un `ACTIVE` elegible. Nunca se supera el cupo.
+6. Registrar las fechas de las personas asignadas para que no vuelvan a entrar ese día ni en los días de descanso.
+7. Estado resultante:
+   - `PLANIFICADO` si se cubren cupo y mínimo de activos;
+   - `DEFICIT_OPERATIVO` en caso contrario.
+
+> [!NOTE] Cupo y cuadrilla
+> Una cuadrilla de cuatro personas en un turno de tres cubre tres plazas, no cuatro. La afinidad es una preferencia; el cupo y la seguridad son invariantes.
+
+### 3.3. Persistencia
+
+- Todos los turnos y asignaciones se guardan dentro de una transacción.
+- La tabla `scheduled_shifts` tiene un índice único `(date, shift_template_id)`.
+- Un fallo a mitad de la generación no deja turnos a medio guardar.
 
 ---
 
@@ -111,33 +111,41 @@ El Administrador puede generar la planificación para un rango de fechas (ej. 1 
 
 ```mermaid
 graph TD
-    A[Asignación en Turno] --> B{Admin marca:}
-    B -->|PRESENTE| C{¿Es Sustituto?}
-    B -->|FALTA| D[Balance -1]
-    D --> E[Ledger: INASISTENCIA]
-    C -->|SÍ| F[Balance +1]
-    F --> G[Ledger: RECUPERACION_DEUDA / COBERTURA]
-    C -->|NO| H[Balance Inalterado]
+    A[Asignación] --> B{Admin marca}
+    B -->|PRESENTE titular| C[Sin cambio]
+    B -->|PRESENTE sustituto| D[+1]
+    D --> E[Ledger: RECUPERACION_DEUDA o COBERTURA_VOLUNTARIA]
+    B -->|FALTA| F[-1]
+    F --> G[Ledger: INASISTENCIA]
 ```
 
-### 4.1. Reglas Atómicas de Transición
+### 4.1. Reglas atómicas
 
-#### Caso A: Sustitución en Tiempo Real (Replanificación)
-1. Vecino Original $V_O$ declara baja.
-2. Administrador selecciona Sustituto $V_S$.
-3. **Impacto:** $V_O$ recibe `delta = -1` inmediatamente. $V_S$ recibe `delta = +1` solo tras la auditoría exitosa.
+#### Sustitución antes de la guardia
 
-#### Caso B: Auditoría Post-Guardia
-1. Titular no asistió sin aviso: `delta = -1` (Razón: `INASISTENCIA`).
-2. Sustituto asistió: `delta = +1` (Razón: `RECUPERACION_DEUDA` o `COBERTURA_VOLUNTARIA`).
+1. El titular consta como `FALTA` y recibe `-1` inmediatamente.
+2. Si hay sustituto, se inserta una asignación `is_substitute = 1` con estado `PENDIENTE`.
+3. Si no hay sustituto, el turno pasa a `DEFICIT_OPERATIVO` y se respeta `allow_under_quota`.
+4. Repetir la sustitución del mismo titular no vuelve a penalizarlo.
+
+#### Auditoría post-guardia
+
+1. Titular ausente: `-1` si no estaba ya impactado.
+2. Sustituto presente: `+1` si no estaba ya impactado.
+3. Titular presente: sin cambio de balance.
+4. La auditoría es terminal: repetirla devuelve éxito sin volver a mover el ledger.
+5. El estado final es `AUDITADO`; el déficit se sigue mostrando en la interfaz calculándolo desde las asignaciones efectivas (`currentCount`, `activeProfilesCount`, `isCoverageDeficit`).
 
 ---
 
 ## 5. Casos de Borde y Políticas de Excepción
 
-| Escenario | Comportamiento del Sistema |
+| Escenario | Comportamiento |
 | :--- | :--- |
-| **No hay candidatos** | Permite confirmar con `DEFICIT_OPERATIVO`. Penaliza al ausente. |
-| **Cuadrilla incompleta** | El algoritmo llena cupos con deudores o vecinos más descansados. |
-| **Conflicto de seguridad** | Bloquea autocompletado; exige selección manual de un `ACTIVO`. |
-| **Mujer en turno hombres** | Permite asignación pero fuerza perfil `APOYO`. |
+| **No hay candidatos** | Se puede dejar la vacante si `allow_under_quota = 1`; el turno queda con déficit y el ausente penalizado. |
+| **Cuadrilla incompleta** | Las vacantes se cubren con deudores y vecinos más descansados. |
+| **Conflicto de seguridad** | Se intenta reemplazar `SUPPORT` por `ACTIVE`; si no es posible, el turno se marca con déficit. |
+| **Mujer en turno de hombres** | Permitido, con perfil efectivo `SUPPORT`. |
+| **Hombre en turno de mujeres** | Excluido. |
+| **Rango ya generado** | No se duplica: la clave `fecha|plantilla` ya existe. |
+| **Guardia no auditada** | Cuenta para el descanso igual que una auditada. |

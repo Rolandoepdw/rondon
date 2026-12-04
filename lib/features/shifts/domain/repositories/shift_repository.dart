@@ -4,10 +4,15 @@ import 'package:rondon/features/shifts/domain/entities/scheduled_shift.dart';
 import 'package:rondon/features/neighbors/domain/entities/neighbor.dart';
 
 abstract class IShiftRepository {
-  Future<Either<Failure, List<ScheduledShiftEntity>>> getShiftsByDateRange(DateTime start, DateTime end);
+  Future<Either<Failure, List<ScheduledShiftEntity>>> getShiftsByDateRange(
+    DateTime start,
+    DateTime end,
+  );
   Future<Either<Failure, ScheduledShiftEntity?>> getShiftById(String id);
-  Future<Either<Failure, void>> saveGeneratedShifts(List<ScheduledShiftEntity> shifts);
-  
+  Future<Either<Failure, void>> saveGeneratedShifts(
+    List<ScheduledShiftEntity> shifts,
+  );
+
   Future<Either<Failure, void>> executeSubstitution({
     required String shiftId,
     required String originalNeighborId,
@@ -21,5 +26,20 @@ abstract class IShiftRepository {
     String? notes,
   });
 
-  Future<Either<Failure, DateTime?>> getLastCompletedShiftDate(String neighborId, DateTime beforeDate);
+  /// Last date on which the neighbor is committed to a shift, on or before
+  /// [onOrBefore]. Pending (not yet audited) shifts count: an assignment already
+  /// exists and the person must rest either way. Only a recorded absence frees
+  /// the date.
+  Future<Either<Failure, DateTime?>> getLastAssignedShiftDate(
+    String neighborId,
+    DateTime onOrBefore,
+  );
+
+  /// True when the neighbor has any shift within [minDays] days of
+  /// [targetDate], in the past or in the future. Used to guard substitutions.
+  Future<Either<Failure, bool>> hasShiftWithinRestWindow(
+    String neighborId,
+    DateTime targetDate,
+    int minDays,
+  );
 }

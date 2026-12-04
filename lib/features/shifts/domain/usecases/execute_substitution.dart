@@ -35,5 +35,10 @@ class SubstitutionParams extends Equatable {
   });
 
   @override
-  List<Object?> get props => [shiftId, originalNeighborId, substituteNeighborId, effectiveProfile];
+  List<Object?> get props => [
+    shiftId,
+    originalNeighborId,
+    substituteNeighborId,
+    effectiveProfile,
+  ];
 }

@@ -1,18 +1,20 @@
 import 'package:dartz/dartz.dart';
 import 'package:equatable/equatable.dart';
+
 import 'package:rondon/core/error/failures.dart';
 import 'package:rondon/core/usecases/usecase.dart';
 import 'package:rondon/features/neighbors/domain/entities/neighbor.dart';
 import 'package:rondon/features/neighbors/domain/repositories/neighbor_repository.dart';
-import 'package:rondon/features/shifts/domain/entities/scheduled_shift.dart';
+import 'package:rondon/features/settings/domain/repositories/settings_repository.dart';
 import 'package:rondon/features/shifts/domain/entities/shift_template.dart';
 import 'package:rondon/features/shifts/domain/repositories/shift_repository.dart';
-import 'package:rondon/features/settings/domain/repositories/settings_repository.dart';
 
-class GetReplacementCandidates implements UseCase<List<NeighborCandidate>, ReplacementParams> {
+class GetReplacementCandidates
+    implements UseCase<List<NeighborCandidate>, ReplacementParams> {
   final INeighborRepository neighborRepository;
   final IShiftRepository shiftRepository;
   final ISettingsRepository settingsRepository;
+  static const int _neverWorkedFallbackDays = 9999;
 
   GetReplacementCandidates({
     required this.neighborRepository,
@@ -21,96 +23,123 @@ class GetReplacementCandidates implements UseCase<List<NeighborCandidate>, Repla
   });
 
   @override
-  Future<Either<Failure, List<NeighborCandidate>>> call(ReplacementParams params) async {
-    // 1. Obtener datos base
+  Future<Either<Failure, List<NeighborCandidate>>> call(
+    ReplacementParams params,
+  ) async {
     final minDaysEither = await settingsRepository.getMinDaysBetweenShifts();
-    final neighborsEither = await neighborRepository.getAllNeighbors(onlyActive: true);
+    final neighborsEither = await neighborRepository.getAllNeighbors(
+      onlyActive: true,
+    );
     final shiftEither = await shiftRepository.getShiftById(params.shiftId);
 
     return minDaysEither.fold(
-      (l) => Left(l),
+      (failure) => Left(failure),
       (minDays) => neighborsEither.fold(
-        (l) => Left(l),
-        (allNeighbors) => shiftEither.fold(
-          (l) => Left(l),
-          (shift) async {
-            if (shift == null) return const Left(DatabaseFailure('Turno no encontrado'));
+        (failure) => Left(failure),
+        (neighbors) => shiftEither.fold((failure) => Left(failure), (
+          shift,
+        ) async {
+          if (shift == null) {
+            return const Left(ValidationFailure('Turno no encontrado'));
+          }
 
-            final targetDate = shift.date;
-            List<NeighborCandidate> eligible = [];
+          final alreadyAssigned = shift.assignments
+              .map((a) => a.neighborId)
+              .toSet();
+          final targetDate = _dateOnly(shift.date);
+          final candidates = <NeighborCandidate>[];
 
-            for (var neighbor in allNeighbors) {
-              // Etapa 1: Filtros Fuertes
-              // a) No ser el mismo que se reemplaza
-              if (neighbor.id == params.originalNeighborId) continue;
+          for (final neighbor in neighbors) {
+            if (neighbor.id == params.originalNeighborId) continue;
+            if (alreadyAssigned.contains(neighbor.id)) continue;
+            if (!_isGenderCompatible(neighbor, shift.template)) continue;
 
-              // b) Compatibilidad de Género
-              final effectiveProfile = _calculateEffectiveProfile(neighbor, shift);
-              
-              // c) Descanso Mínimo y No estar ya asignado hoy
-              final lastShiftDateEither = await shiftRepository.getLastCompletedShiftDate(neighbor.id, targetDate);
-              
-              bool passesRest = true;
-              if (lastShiftDateEither is Right<Failure, DateTime?>) {
-                final lastDate = lastShiftDateEither.value;
-                if (lastDate != null) {
-                  if (targetDate.difference(lastDate).inDays <= minDays) {
-                    passesRest = false;
-                  }
-                }
-              }
-
-              // d) Verificar si ya tiene otra asignación en la misma fecha (aunque sea en otro turno)
-              // (Simplificación: para este prototipo asumimos que getLastCompletedShiftDate o similar 
-              // podría chequear asignaciones futuras/presentes. Por ahora validamos descanso pasado).
-
-              if (passesRest) {
-                eligible.add(NeighborCandidate(
-                  neighbor: neighbor,
-                  lastShiftDate: lastShiftDateEither.getOrElse(() => null),
-                  effectiveProfile: effectiveProfile,
-                ));
-              }
+            final lastDateEither = await shiftRepository
+                .getLastAssignedShiftDate(neighbor.id, targetDate);
+            final lastDate = lastDateEither.getOrElse(() => null);
+            final restConflict = await shiftRepository.hasShiftWithinRestWindow(
+              neighbor.id,
+              targetDate,
+              minDays,
+            );
+            if (restConflict.getOrElse(() => true)) continue;
+            if (lastDate != null &&
+                _daysBetween(lastDate, targetDate) <= minDays) {
+              continue;
             }
 
-            // Etapa 2: Simulación de Seguridad Operativa
-            // (Se deja para la UI mostrar advertencia si no hay suficientes ACTIVOS)
+            candidates.add(
+              NeighborCandidate(
+                neighbor: neighbor,
+                lastShiftDate: lastDate,
+                effectiveProfile: _effectiveProfile(neighbor, shift.template),
+              ),
+            );
+          }
 
-            // Etapa 3: Ordenamiento Multicriterio
-            eligible.sort((a, b) => _compareCandidates(a, b, targetDate));
-
-            return Right(eligible);
-          },
-        ),
+          candidates.sort((a, b) => _compareCandidates(a, b, targetDate));
+          return Right(candidates);
+        }),
       ),
     );
   }
 
-  OperationalProfile _calculateEffectiveProfile(NeighborEntity neighbor, ScheduledShiftEntity shift) {
-    if (shift.template?.allowedGender == AllowedGenderPolicy.maleOnly &&
+  bool _isGenderCompatible(
+    NeighborEntity neighbor,
+    ShiftTemplateEntity? template,
+  ) {
+    if (template == null) return true;
+    switch (template.allowedGender) {
+      case AllowedGenderPolicy.femaleOnly:
+        return neighbor.gender == Gender.female;
+      case AllowedGenderPolicy.maleOnly:
+      case AllowedGenderPolicy.mixed:
+        return true;
+    }
+  }
+
+  OperationalProfile _effectiveProfile(
+    NeighborEntity neighbor,
+    ShiftTemplateEntity? template,
+  ) {
+    if (template?.allowedGender == AllowedGenderPolicy.maleOnly &&
         neighbor.gender == Gender.female) {
       return OperationalProfile.support;
     }
     return neighbor.operationalProfile;
   }
 
-  int _compareCandidates(NeighborCandidate a, NeighborCandidate b, DateTime targetDate) {
-    // 1. Balance (deudores primero)
+  int _compareCandidates(
+    NeighborCandidate a,
+    NeighborCandidate b,
+    DateTime targetDate,
+  ) {
     if (a.neighbor.balance != b.neighbor.balance) {
       return a.neighbor.balance.compareTo(b.neighbor.balance);
     }
 
-    // 2. Tiempo desde última guardia (más descansado primero)
-    final daysA = a.lastShiftDate != null ? targetDate.difference(a.lastShiftDate!).inDays : 9999;
-    final daysB = b.lastShiftDate != null ? targetDate.difference(b.lastShiftDate!).inDays : 9999;
+    final daysA = a.lastShiftDate != null
+        ? _daysBetween(a.lastShiftDate!, targetDate)
+        : _neverWorkedFallbackDays;
+    final daysB = b.lastShiftDate != null
+        ? _daysBetween(b.lastShiftDate!, targetDate)
+        : _neverWorkedFallbackDays;
 
     if (daysA != daysB) {
-      return daysB.compareTo(daysA); // Descendente
+      return daysB.compareTo(daysA);
     }
 
-    // 3. Alfabético
     return a.neighbor.fullName.compareTo(b.neighbor.fullName);
   }
+
+  int _daysBetween(DateTime a, DateTime b) {
+    final utcA = DateTime.utc(a.year, a.month, a.day);
+    final utcB = DateTime.utc(b.year, b.month, b.day);
+    return utcB.difference(utcA).inDays;
+  }
+
+  DateTime _dateOnly(DateTime date) =>
+      DateTime(date.year, date.month, date.day);
 }
 
 class NeighborCandidate extends Equatable {
@@ -132,7 +161,10 @@ class ReplacementParams extends Equatable {
   final String shiftId;
   final String originalNeighborId;
 
-  const ReplacementParams({required this.shiftId, required this.originalNeighborId});
+  const ReplacementParams({
+    required this.shiftId,
+    required this.originalNeighborId,
+  });
 
   @override
   List<Object?> get props => [shiftId, originalNeighborId];

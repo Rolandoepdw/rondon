@@ -24,23 +24,26 @@ void main() {
     await appDatabase.close();
   });
 
-  test('DatabaseSeeder populates templates, squads, and neighbors successfully', () async {
-    // Act
-    await DatabaseSeeder.seedDatabase();
+  test(
+    'DatabaseSeeder populates templates, squads, and neighbors successfully',
+    () async {
+      // Act
+      await DatabaseSeeder.seedDatabase();
 
-    // Assert
-    final db = await appDatabase.database;
+      // Assert
+      final db = await appDatabase.database;
 
-    final templates = await db.query('shift_templates');
-    expect(templates.length, 3);
+      final templates = await db.query('shift_templates');
+      expect(templates.length, 3);
 
-    final squads = await db.query('base_squads');
-    expect(squads.length, 10);
+      final squads = await db.query('base_squads');
+      expect(squads.length, 10);
 
-    final neighbors = await db.query('neighbors');
-    expect(neighbors.length, 60);
+      final neighbors = await db.query('neighbors');
+      expect(neighbors.length, 60);
 
-    final ledgerRecords = await db.query('balance_ledger_records');
-    expect(ledgerRecords.isNotEmpty, true);
-  });
+      final ledgerRecords = await db.query('balance_ledger_records');
+      expect(ledgerRecords.isNotEmpty, true);
+    },
+  );
 }

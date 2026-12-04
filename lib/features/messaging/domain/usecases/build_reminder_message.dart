@@ -7,7 +7,7 @@ class BuildReminderMessage {
     if (neighbor == null) return '';
 
     final dateStr = DateFormat('EEEE d de MMMM', 'es_ES').format(shift.date);
-    final companions = shift.assignments
+    final companions = shift.effectiveAssignments
         .where((a) => a.neighborId != neighbor.id)
         .map((a) => a.neighbor?.fullName ?? 'S/N')
         .join(', ');
@@ -30,9 +30,11 @@ Por favor, confirma que estás listo respondiendo a este mensaje. En caso de fue
 
   String buildBroadcast(ScheduledShiftEntity shift) {
     final dateStr = DateFormat('EEEE d de MMMM', 'es_ES').format(shift.date);
-    final listado = shift.assignments.map((a) {
-      return '• ${a.neighbor?.fullName ?? 'Desconocido'} (${a.isSubstitute ? 'Refuerzo' : 'Titular'})';
-    }).join('\n');
+    final listado = shift.effectiveAssignments
+        .map((a) {
+          return '• ${a.neighbor?.fullName ?? 'Desconocido'} (${a.isSubstitute ? 'Refuerzo' : 'Titular'})';
+        })
+        .join('\n');
 
     return '''
 📢 *CRONOGRAMA DE GUARDIAS - $dateStr* 📢

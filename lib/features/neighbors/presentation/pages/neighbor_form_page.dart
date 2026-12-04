@@ -39,7 +39,8 @@ class _NeighborFormPageState extends State<NeighborFormPage> {
     _phoneController = TextEditingController(text: widget.neighbor?.phone);
     _notesController = TextEditingController(text: widget.neighbor?.notes);
     _selectedGender = widget.neighbor?.gender ?? Gender.male;
-    _selectedProfile = widget.neighbor?.operationalProfile ?? OperationalProfile.active;
+    _selectedProfile =
+        widget.neighbor?.operationalProfile ?? OperationalProfile.active;
     _isActive = widget.neighbor?.isActive ?? true;
     _selectedSquadId = widget.neighbor?.baseSquadId;
 
@@ -72,7 +73,9 @@ class _NeighborFormPageState extends State<NeighborFormPage> {
                   label: 'Nombre Completo',
                   controller: _nameController,
                   prefixIcon: Icons.person_outline,
-                  validator: (v) => v == null || v.isEmpty ? 'Requerido' : null,
+                  validator: (v) => v == null || v.trim().isEmpty
+                      ? 'Escribe el nombre'
+                      : null,
                 ),
                 const SizedBox(height: AppSizes.md),
                 AppTextField(
@@ -90,8 +93,14 @@ class _NeighborFormPageState extends State<NeighborFormPage> {
                       prefixIcon: Icon(Icons.groups_outlined),
                     ),
                     items: [
-                      const DropdownMenuItem(value: null, child: Text('Ninguna')),
-                      ...squadsState.squads.map((s) => DropdownMenuItem(value: s.id, child: Text(s.name))),
+                      const DropdownMenuItem(
+                        value: null,
+                        child: Text('Ninguna'),
+                      ),
+                      ...squadsState.squads.map(
+                        (s) =>
+                            DropdownMenuItem(value: s.id, child: Text(s.name)),
+                      ),
                     ],
                     onChanged: (v) => setState(() => _selectedSquadId = v),
                   ),
@@ -110,13 +119,15 @@ class _NeighborFormPageState extends State<NeighborFormPage> {
                     _GenderOption(
                       label: 'Masculino',
                       isSelected: _selectedGender == Gender.male,
-                      onTap: () => setState(() => _selectedGender = Gender.male),
+                      onTap: () =>
+                          setState(() => _selectedGender = Gender.male),
                     ),
                     const SizedBox(width: AppSizes.sm),
                     _GenderOption(
                       label: 'Femenino',
                       isSelected: _selectedGender == Gender.female,
-                      onTap: () => setState(() => _selectedGender = Gender.female),
+                      onTap: () =>
+                          setState(() => _selectedGender = Gender.female),
                     ),
                   ],
                 ),
@@ -126,15 +137,26 @@ class _NeighborFormPageState extends State<NeighborFormPage> {
                 DropdownButtonFormField<OperationalProfile>(
                   initialValue: _selectedProfile,
                   items: OperationalProfile.values.map((p) {
-                    return DropdownMenuItem(value: p, child: Text(p.value));
+                    return DropdownMenuItem(
+                      value: p,
+                      child: Text(p.displayName),
+                    );
                   }).toList(),
                   onChanged: (v) => setState(() => _selectedProfile = v!),
-                  decoration: const InputDecoration(contentPadding: EdgeInsets.symmetric(horizontal: 12)),
+                  decoration: const InputDecoration(
+                    contentPadding: EdgeInsets.symmetric(horizontal: 12),
+                  ),
                 ),
                 const SizedBox(height: AppSizes.md),
                 SwitchListTile(
-                  title: Text('Vecino Activo', style: context.textTheme.bodyLarge),
-                  subtitle: Text('Los vecinos inactivos no son incluidos en la planificación automática.', style: context.textTheme.bodySmall),
+                  title: Text(
+                    'Vecino Activo',
+                    style: context.textTheme.bodyLarge,
+                  ),
+                  subtitle: Text(
+                    'Los vecinos inactivos no son incluidos en la planificación automática.',
+                    style: context.textTheme.bodySmall,
+                  ),
                   value: _isActive,
                   onChanged: (v) => setState(() => _isActive = v),
                   contentPadding: EdgeInsets.zero,
@@ -157,13 +179,17 @@ class _NeighborFormPageState extends State<NeighborFormPage> {
     if (_formKey.currentState!.validate()) {
       final neighbor = NeighborEntity(
         id: widget.neighbor?.id ?? const Uuid().v4(),
-        fullName: _nameController.text,
-        phone: _phoneController.text,
+        fullName: _nameController.text.trim(),
+        phone: _phoneController.text.trim().isEmpty
+            ? null
+            : _phoneController.text.trim(),
         gender: _selectedGender,
         operationalProfile: _selectedProfile,
         balance: widget.neighbor?.balance ?? 0,
         isActive: _isActive,
-        notes: _notesController.text,
+        notes: _notesController.text.trim().isEmpty
+            ? null
+            : _notesController.text.trim(),
         baseSquadId: _selectedSquadId,
       );
 
@@ -194,12 +220,16 @@ class _GenderOption extends StatelessWidget {
   Widget build(BuildContext context) {
     return Expanded(
       child: Material(
-        color: isSelected ? context.colorScheme.primaryContainer : context.colorScheme.surface,
+        color: isSelected
+            ? context.colorScheme.primaryContainer
+            : context.colorScheme.surface,
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppSizes.radiusDefault),
           side: BorderSide(
-            color: isSelected ? context.colorScheme.primary : context.colorScheme.outlineVariant.withAlpha(127),
+            color: isSelected
+                ? context.colorScheme.primary
+                : context.colorScheme.outlineVariant.withAlpha(127),
           ),
         ),
         child: InkWell(
@@ -210,7 +240,9 @@ class _GenderOption extends StatelessWidget {
               label,
               textAlign: TextAlign.center,
               style: context.textTheme.bodySmall?.copyWith(
-                color: isSelected ? Colors.white : context.colorScheme.onSurfaceVariant,
+                color: isSelected
+                    ? Colors.white
+                    : context.colorScheme.onSurfaceVariant,
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
               ),
             ),

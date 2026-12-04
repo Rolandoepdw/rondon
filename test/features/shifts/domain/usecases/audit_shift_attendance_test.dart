@@ -16,28 +16,41 @@ void main() {
     usecase = AuditShiftAttendance(mockShiftRepository);
   });
 
-  test('should call auditShiftAttendance on repository with correct params', () async {
-    // Arrange
-    final attendanceMap = {
-      'n1': AttendanceStatus.presente,
-      'n2': AttendanceStatus.falta,
-    };
-    
-    when(() => mockShiftRepository.auditShiftAttendance(
-      shiftId: any(named: 'shiftId'),
-      attendanceMap: any(named: 'attendanceMap'),
-      notes: any(named: 'notes'),
-    )).thenAnswer((_) async => const Right(null));
+  test(
+    'should call auditShiftAttendance on repository with correct params',
+    () async {
+      // Arrange
+      final attendanceMap = {
+        'n1': AttendanceStatus.presente,
+        'n2': AttendanceStatus.falta,
+      };
 
-    // Act
-    final result = await usecase(AuditParams(shiftId: 's1', attendanceMap: attendanceMap, notes: 'Some notes'));
+      when(
+        () => mockShiftRepository.auditShiftAttendance(
+          shiftId: any(named: 'shiftId'),
+          attendanceMap: any(named: 'attendanceMap'),
+          notes: any(named: 'notes'),
+        ),
+      ).thenAnswer((_) async => const Right(null));
 
-    // Assert
-    expect(result, const Right(null));
-    verify(() => mockShiftRepository.auditShiftAttendance(
-      shiftId: 's1',
-      attendanceMap: attendanceMap,
-      notes: 'Some notes',
-    )).called(1);
-  });
+      // Act
+      final result = await usecase(
+        AuditParams(
+          shiftId: 's1',
+          attendanceMap: attendanceMap,
+          notes: 'Some notes',
+        ),
+      );
+
+      // Assert
+      expect(result, const Right(null));
+      verify(
+        () => mockShiftRepository.auditShiftAttendance(
+          shiftId: 's1',
+          attendanceMap: attendanceMap,
+          notes: 'Some notes',
+        ),
+      ).called(1);
+    },
+  );
 }

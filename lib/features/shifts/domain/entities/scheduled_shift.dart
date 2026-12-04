@@ -14,6 +14,21 @@ enum ShiftStatus {
 
   static ShiftStatus fromString(String val) =>
       ShiftStatus.values.firstWhere((e) => e.value == val);
+
+  String get displayName {
+    switch (this) {
+      case ShiftStatus.planificado:
+        return 'Planificado';
+      case ShiftStatus.replanificado:
+        return 'Replanificado';
+      case ShiftStatus.enCurso:
+        return 'En curso';
+      case ShiftStatus.auditado:
+        return 'Auditado';
+      case ShiftStatus.deficitOperativo:
+        return 'Déficit operativo';
+    }
+  }
 }
 
 enum AttendanceStatus {
@@ -26,6 +41,17 @@ enum AttendanceStatus {
 
   static AttendanceStatus fromString(String val) =>
       AttendanceStatus.values.firstWhere((e) => e.value == val);
+
+  String get displayName {
+    switch (this) {
+      case AttendanceStatus.pendiente:
+        return 'Pendiente';
+      case AttendanceStatus.presente:
+        return 'Presente';
+      case AttendanceStatus.falta:
+        return 'Falta';
+    }
+  }
 }
 
 class ShiftAssignmentEntity extends Equatable {
@@ -51,7 +77,10 @@ class ShiftAssignmentEntity extends Equatable {
     required this.balanceImpacted,
   });
 
-  factory ShiftAssignmentEntity.fromMap(Map<String, dynamic> map, {NeighborEntity? neighbor}) {
+  factory ShiftAssignmentEntity.fromMap(
+    Map<String, dynamic> map, {
+    NeighborEntity? neighbor,
+  }) {
     return ShiftAssignmentEntity(
       id: map['id'] as String,
       scheduledShiftId: map['scheduled_shift_id'] as String,
@@ -59,8 +88,12 @@ class ShiftAssignmentEntity extends Equatable {
       neighbor: neighbor,
       isSubstitute: (map['is_substitute'] as int) == 1,
       substituteForNeighborId: map['substitute_for_neighbor_id'] as String?,
-      attendanceStatus: AttendanceStatus.fromString(map['attendance_status'] as String),
-      effectiveOperationalProfile: OperationalProfile.fromString(map['effective_operational_profile'] as String),
+      attendanceStatus: AttendanceStatus.fromString(
+        map['attendance_status'] as String,
+      ),
+      effectiveOperationalProfile: OperationalProfile.fromString(
+        map['effective_operational_profile'] as String,
+      ),
       balanceImpacted: (map['balance_impacted'] as int) == 1,
     );
   }
@@ -80,16 +113,16 @@ class ShiftAssignmentEntity extends Equatable {
 
   @override
   List<Object?> get props => [
-        id,
-        scheduledShiftId,
-        neighborId,
-        neighbor,
-        isSubstitute,
-        substituteForNeighborId,
-        attendanceStatus,
-        effectiveOperationalProfile,
-        balanceImpacted,
-      ];
+    id,
+    scheduledShiftId,
+    neighborId,
+    neighbor,
+    isSubstitute,
+    substituteForNeighborId,
+    attendanceStatus,
+    effectiveOperationalProfile,
+    balanceImpacted,
+  ];
 }
 
 class ScheduledShiftEntity extends Equatable {
@@ -111,9 +144,15 @@ class ScheduledShiftEntity extends Equatable {
     this.assignments = const [],
   });
 
-  int get currentCount => assignments.length;
+  /// Assignments that still represent a person covering the shift. An absence
+  /// stays in the table for the ledger, but no longer occupies a slot.
+  List<ShiftAssignmentEntity> get effectiveAssignments => assignments
+      .where((a) => a.attendanceStatus != AttendanceStatus.falta)
+      .toList();
 
-  int get activeProfilesCount => assignments
+  int get currentCount => effectiveAssignments.length;
+
+  int get activeProfilesCount => effectiveAssignments
       .where((a) => a.effectiveOperationalProfile == OperationalProfile.active)
       .length;
 
@@ -121,9 +160,12 @@ class ScheduledShiftEntity extends Equatable {
       template == null || activeProfilesCount >= template!.minActiveProfiles;
 
   bool get isUnderQuota =>
-      template != null && assignments.length < template!.targetQuota;
+      template != null && currentCount < template!.targetQuota;
 
-  factory ScheduledShiftEntity.fromMap(Map<String, dynamic> map, {
+  bool get isCoverageDeficit => isUnderQuota || !meetsSecurityRequirements;
+
+  factory ScheduledShiftEntity.fromMap(
+    Map<String, dynamic> map, {
     ShiftTemplateEntity? template,
     List<ShiftAssignmentEntity> assignments = const [],
   }) {
@@ -150,12 +192,12 @@ class ScheduledShiftEntity extends Equatable {
 
   @override
   List<Object?> get props => [
-        id,
-        date,
-        shiftTemplateId,
-        template,
-        status,
-        notes,
-        assignments,
-      ];
+    id,
+    date,
+    shiftTemplateId,
+    template,
+    status,
+    notes,
+    assignments,
+  ];
 }

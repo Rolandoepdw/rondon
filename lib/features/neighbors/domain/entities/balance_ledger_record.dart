@@ -21,5 +21,13 @@ class BalanceLedgerRecordEntity extends Equatable {
   });
 
   @override
-  List<Object?> get props => [id, neighborId, scheduledShiftId, delta, reason, notes, createdAt];
+  List<Object?> get props => [
+    id,
+    neighborId,
+    scheduledShiftId,
+    delta,
+    reason,
+    notes,
+    createdAt,
+  ];
 }

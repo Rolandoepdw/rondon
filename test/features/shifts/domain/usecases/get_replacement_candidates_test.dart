@@ -10,7 +10,9 @@ import 'package:rondon/features/shifts/domain/repositories/shift_repository.dart
 import 'package:rondon/features/shifts/domain/usecases/get_replacement_candidates.dart';
 
 class MockNeighborRepository extends Mock implements INeighborRepository {}
+
 class MockShiftRepository extends Mock implements IShiftRepository {}
+
 class MockSettingsRepository extends Mock implements ISettingsRepository {}
 
 void main() {
@@ -32,6 +34,9 @@ void main() {
 
     when(() => mockSettingsRepository.getMinDaysBetweenShifts())
         .thenAnswer((_) async => const Right(3));
+    when(
+      () => mockShiftRepository.hasShiftWithinRestWindow(any(), any(), any()),
+    ).thenAnswer((_) async => const Right(false));
   });
 
   final t1 = ShiftTemplateEntity(
@@ -78,11 +83,13 @@ void main() {
         .thenAnswer((_) async => Right([n1, n2]));
     when(() => mockShiftRepository.getShiftById('s1'))
         .thenAnswer((_) async => Right(shift));
-    when(() => mockShiftRepository.getLastCompletedShiftDate(any(), any()))
+    when(() => mockShiftRepository.getLastAssignedShiftDate(any(), any()))
         .thenAnswer((_) async => const Right(null));
 
     // Act
-    final result = await usecase(const ReplacementParams(shiftId: 's1', originalNeighborId: 'n1'));
+    final result = await usecase(
+      const ReplacementParams(shiftId: 's1', originalNeighborId: 'n1'),
+    );
 
     // Assert
     final candidates = result.getOrElse(() => []);
@@ -106,15 +113,79 @@ void main() {
         .thenAnswer((_) async => Right([n1, n2, n3]));
     when(() => mockShiftRepository.getShiftById('s1'))
         .thenAnswer((_) async => Right(shift));
-    when(() => mockShiftRepository.getLastCompletedShiftDate(any(), any()))
+    when(() => mockShiftRepository.getLastAssignedShiftDate(any(), any()))
         .thenAnswer((_) async => const Right(null));
 
     // Act
-    final result = await usecase(const ReplacementParams(shiftId: 's1', originalNeighborId: 'n1'));
+    final result = await usecase(
+      const ReplacementParams(shiftId: 's1', originalNeighborId: 'n1'),
+    );
 
     // Assert
     final candidates = result.getOrElse(() => []);
     expect(candidates[0].neighbor.id, 'n3'); // Most debt first
     expect(candidates[1].neighbor.id, 'n2');
+  });
+
+  test(
+    'should exclude a candidate with a shift inside the rest window',
+    () async {
+      when(() => mockNeighborRepository.getAllNeighbors(onlyActive: true))
+          .thenAnswer((_) async => Right([n1, n2]));
+      when(() => mockShiftRepository.getShiftById('s1'))
+          .thenAnswer((_) async => Right(shift));
+      when(() => mockShiftRepository.getLastAssignedShiftDate(any(), any()))
+          .thenAnswer((_) async => const Right(null));
+      when(
+        () => mockShiftRepository.hasShiftWithinRestWindow('n2', any(), any()),
+      ).thenAnswer((_) async => const Right(true));
+
+      final result = await usecase(
+        const ReplacementParams(shiftId: 's1', originalNeighborId: 'n1'),
+      );
+
+      final candidates = result.getOrElse(() => []);
+      expect(
+        candidates.any((candidate) => candidate.neighbor.id == 'n2'),
+        false,
+      );
+    },
+  );
+
+  test('should exclude a man from a women-only shift', () async {
+    final womenOnly = ShiftTemplateEntity(
+      id: 'women',
+      name: 'Women only',
+      startTime: '18:00',
+      endTime: '22:00',
+      allowedGender: AllowedGenderPolicy.femaleOnly,
+      targetQuota: 2,
+      minActiveProfiles: 1,
+      displayOrder: 1,
+      isActive: true,
+    );
+    final womenShift = ScheduledShiftEntity(
+      id: 'women-shift',
+      date: DateTime(2026, 10, 10),
+      shiftTemplateId: womenOnly.id,
+      template: womenOnly,
+      status: ShiftStatus.planificado,
+    );
+
+    when(() => mockNeighborRepository.getAllNeighbors(onlyActive: true))
+        .thenAnswer((_) async => Right([n1, n2]));
+    when(() => mockShiftRepository.getShiftById('women-shift'))
+        .thenAnswer((_) async => Right(womenShift));
+    when(() => mockShiftRepository.getLastAssignedShiftDate(any(), any()))
+        .thenAnswer((_) async => const Right(null));
+
+    final result = await usecase(
+      const ReplacementParams(
+        shiftId: 'women-shift',
+        originalNeighborId: 'someone',
+      ),
+    );
+
+    expect(result.getOrElse(() => []), isEmpty);
   });
 }

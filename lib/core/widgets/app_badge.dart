@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import 'package:rondon/core/theme/app_colors.dart';
 import 'package:rondon/core/theme/app_sizes.dart';
 import 'package:rondon/core/theme/theme_context_ext.dart';
 
@@ -16,35 +18,38 @@ class AppBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = _getColor(context);
-    
+    final (color, background) = _colors(context);
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: AppSizes.sm, vertical: 4),
       decoration: BoxDecoration(
-        color: color.withAlpha(25),
-        borderRadius: BorderRadius.circular(AppSizes.radiusSm),
-        border: Border.all(color: color.withAlpha(76)),
+        color: background,
+        borderRadius: BorderRadius.circular(AppSizes.radiusFull),
+        border: Border.all(color: color.withValues(alpha: 0.28)),
       ),
       child: Text(
-        label.toUpperCase(),
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: context.design.labelCaps.copyWith(
           color: color,
-          fontSize: 10,
+          fontSize: 11,
+          letterSpacing: 0.1,
         ),
       ),
     );
   }
 
-  Color _getColor(BuildContext context) {
+  (Color, Color) _colors(BuildContext context) {
     switch (type) {
       case AppBadgeType.success:
-        return Colors.greenAccent;
+        return (AppColors.success, AppColors.successContainer);
       case AppBadgeType.warning:
-        return Colors.orangeAccent;
+        return (AppColors.warning, AppColors.warningContainer);
       case AppBadgeType.error:
-        return context.colorScheme.error;
+        return (AppColors.error, AppColors.errorContainer);
       case AppBadgeType.info:
-        return context.colorScheme.primary;
+        return (AppColors.sky, AppColors.surfaceContainerHighest);
     }
   }
 }

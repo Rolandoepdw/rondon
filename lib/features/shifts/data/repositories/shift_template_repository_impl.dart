@@ -11,7 +11,8 @@ class ShiftTemplateRepositoryImpl implements IShiftTemplateRepository {
   ShiftTemplateRepositoryImpl({required this.appDatabase});
 
   @override
-  Future<Either<Failure, List<ShiftTemplateEntity>>> getActiveTemplates() async {
+  Future<Either<Failure, List<ShiftTemplateEntity>>>
+  getActiveTemplates() async {
     try {
       final db = await appDatabase.database;
       AppLogger.read('TEMPLATES', 'Fetching active shift templates');
@@ -20,7 +21,9 @@ class ShiftTemplateRepositoryImpl implements IShiftTemplateRepository {
         where: 'is_active = 1',
         orderBy: 'display_order ASC',
       );
-      final templates = result.map((map) => ShiftTemplateEntity.fromMap(map)).toList();
+      final templates = result
+          .map((map) => ShiftTemplateEntity.fromMap(map))
+          .toList();
       return Right(templates);
     } catch (e) {
       return Left(DatabaseFailure(e.toString()));
@@ -28,7 +31,27 @@ class ShiftTemplateRepositoryImpl implements IShiftTemplateRepository {
   }
 
   @override
-  Future<Either<Failure, void>> createTemplate(ShiftTemplateEntity template) async {
+  Future<Either<Failure, List<ShiftTemplateEntity>>> getAllTemplates() async {
+    try {
+      final db = await appDatabase.database;
+      AppLogger.read('TEMPLATES', 'Fetching all shift templates');
+      final result = await db.query(
+        'shift_templates',
+        orderBy: 'display_order ASC, name ASC',
+      );
+      final templates = result
+          .map((map) => ShiftTemplateEntity.fromMap(map))
+          .toList();
+      return Right(templates);
+    } catch (e) {
+      return Left(DatabaseFailure(e.toString()));
+    }
+  }
+
+  @override
+  Future<Either<Failure, void>> createTemplate(
+    ShiftTemplateEntity template,
+  ) async {
     try {
       final db = await appDatabase.database;
       AppLogger.create('TEMPLATES', 'Creating template: ${template.name}');
@@ -40,7 +63,9 @@ class ShiftTemplateRepositoryImpl implements IShiftTemplateRepository {
   }
 
   @override
-  Future<Either<Failure, void>> updateTemplate(ShiftTemplateEntity template) async {
+  Future<Either<Failure, void>> updateTemplate(
+    ShiftTemplateEntity template,
+  ) async {
     try {
       final db = await appDatabase.database;
       AppLogger.update('TEMPLATES', 'Updating template ID: ${template.id}');

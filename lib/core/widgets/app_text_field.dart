@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import '../theme/app_sizes.dart';
+
+import 'package:rondon/core/theme/app_colors.dart';
 
 class AppTextField extends StatelessWidget {
   final String label;
@@ -9,7 +10,9 @@ class AppTextField extends StatelessWidget {
   final bool isPassword;
   final IconData? prefixIcon;
   final int? maxLines;
+  final String? initialValue;
   final String? Function(String?)? validator;
+  final void Function(String)? onChanged;
 
   const AppTextField({
     super.key,
@@ -20,31 +23,28 @@ class AppTextField extends StatelessWidget {
     this.isPassword = false,
     this.prefixIcon,
     this.maxLines = 1,
+    this.initialValue,
     this.validator,
+    this.onChanged,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        TextFormField(
-          controller: controller,
-          keyboardType: keyboardType,
-          obscureText: isPassword,
-          maxLines: maxLines,
-          validator: validator,
-          decoration: InputDecoration(
-            labelText: label,
-            hintText: hint,
-            prefixIcon: prefixIcon != null ? Icon(prefixIcon) : null,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: AppSizes.md,
-              vertical: AppSizes.md,
-            ),
-          ),
-        ),
-      ],
+    return TextFormField(
+      controller: controller,
+      initialValue: initialValue,
+      keyboardType: keyboardType,
+      obscureText: isPassword,
+      maxLines: maxLines,
+      validator: validator,
+      onChanged: onChanged,
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        prefixIcon: prefixIcon != null
+            ? Icon(prefixIcon, color: AppColors.onSurfaceMuted, size: 19)
+            : null,
+      ),
     );
   }
 }

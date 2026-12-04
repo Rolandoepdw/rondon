@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import 'app_theme.dart';
 import 'app_colors.dart';
 import 'app_sizes.dart';
@@ -8,11 +9,10 @@ extension ThemeContextExt on BuildContext {
   ThemeData get theme => Theme.of(this);
   ColorScheme get colorScheme => theme.colorScheme;
   TextTheme get textTheme => theme.textTheme;
-  
-  /// Direct access to our custom "Monolith Deep" design tokens
+
+  /// Direct access to our custom design tokens.
   AppDesignExtension get design => theme.extension<AppDesignExtension>()!;
 
-  /// Show a themed dialog with Monolith Deep Level 2 surface
   Future<T?> showThemedDialog<T>({
     required Widget title,
     required Widget content,
@@ -22,16 +22,29 @@ extension ThemeContextExt on BuildContext {
       context: this,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surfaceContainerHigh,
+        surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppSizes.radiusLg),
-          side: BorderSide(color: AppColors.outlineVariant.withValues(alpha: 0.2)),
+          side: const BorderSide(color: AppColors.outlineSoft),
         ),
-        title: DefaultTextStyle(
-          style: AppTextStyles.titleMd,
-          child: title,
+        titlePadding: const EdgeInsets.fromLTRB(
+          AppSizes.lg,
+          AppSizes.lg,
+          AppSizes.lg,
+          AppSizes.sm,
         ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: AppSizes.lg),
+        actionsPadding: const EdgeInsets.fromLTRB(
+          AppSizes.lg,
+          AppSizes.md,
+          AppSizes.lg,
+          AppSizes.lg,
+        ),
+        title: DefaultTextStyle(style: AppTextStyles.titleLg, child: title),
         content: DefaultTextStyle(
-          style: AppTextStyles.bodyLg,
+          style: AppTextStyles.bodyLg.copyWith(
+            color: AppColors.onSurfaceVariant,
+          ),
           child: content,
         ),
         actions: actions,
@@ -39,7 +52,6 @@ extension ThemeContextExt on BuildContext {
     );
   }
 
-  /// Show a themed bottom sheet with Monolith Deep Level 2 surface
   Future<T?> showThemedBottomSheet<T>({
     required Widget child,
     bool isScrollControlled = true,
@@ -48,13 +60,15 @@ extension ThemeContextExt on BuildContext {
       context: this,
       isScrollControlled: isScrollControlled,
       backgroundColor: AppColors.surfaceContainerHigh,
+      barrierColor: Colors.black.withValues(alpha: 0.6),
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(AppSizes.radiusXl)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppSizes.radiusXl),
+        ),
+        side: BorderSide(color: AppColors.outlineSoft),
       ),
       builder: (ctx) => Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.of(ctx).viewInsets.bottom,
-        ),
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
         child: child,
       ),
     );

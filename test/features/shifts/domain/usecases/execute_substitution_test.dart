@@ -20,35 +20,44 @@ void main() {
     usecase = ExecuteSubstitution(mockShiftRepository);
   });
 
-  test('should call executeSubstitution on repository with correct params', () async {
-    // Arrange
-    const shiftId = 'shift-1';
-    const originalNeighborId = 'neighbor-1';
-    const substituteNeighborId = 'neighbor-2';
-    const effectiveProfile = OperationalProfile.active;
+  test(
+    'should call executeSubstitution on repository with correct params',
+    () async {
+      // Arrange
+      const shiftId = 'shift-1';
+      const originalNeighborId = 'neighbor-1';
+      const substituteNeighborId = 'neighbor-2';
+      const effectiveProfile = OperationalProfile.active;
 
-    when(() => mockShiftRepository.executeSubstitution(
+      when(
+        () => mockShiftRepository.executeSubstitution(
           shiftId: any(named: 'shiftId'),
           originalNeighborId: any(named: 'originalNeighborId'),
           substituteNeighborId: any(named: 'substituteNeighborId'),
           effectiveProfile: any(named: 'effectiveProfile'),
-        )).thenAnswer((_) async => const Right(null));
+        ),
+      ).thenAnswer((_) async => const Right(null));
 
-    // Act
-    final result = await usecase(const SubstitutionParams(
-      shiftId: shiftId,
-      originalNeighborId: originalNeighborId,
-      substituteNeighborId: substituteNeighborId,
-      effectiveProfile: effectiveProfile,
-    ));
-
-    // Assert
-    expect(result, const Right(null));
-    verify(() => mockShiftRepository.executeSubstitution(
+      // Act
+      final result = await usecase(
+        const SubstitutionParams(
           shiftId: shiftId,
           originalNeighborId: originalNeighborId,
           substituteNeighborId: substituteNeighborId,
           effectiveProfile: effectiveProfile,
-        )).called(1);
-  });
+        ),
+      );
+
+      // Assert
+      expect(result, const Right(null));
+      verify(
+        () => mockShiftRepository.executeSubstitution(
+          shiftId: shiftId,
+          originalNeighborId: originalNeighborId,
+          substituteNeighborId: substituteNeighborId,
+          effectiveProfile: effectiveProfile,
+        ),
+      ).called(1);
+    },
+  );
 }

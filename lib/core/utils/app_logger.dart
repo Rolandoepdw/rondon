@@ -34,13 +34,28 @@ class AppLogger {
   }
 
   static void duplicateState(String cubitName, String stateDetails) {
-    _log('⚠️ [DUPLICATE_EMISSION]', 'REDUNDANT STATE EMITTED in $cubitName: $stateDetails', _orange, 'CUBIT_WARN');
+    _log(
+      '⚠️ [DUPLICATE_EMISSION]',
+      'REDUNDANT STATE EMITTED in $cubitName: $stateDetails',
+      _orange,
+      'CUBIT_WARN',
+    );
   }
 
-  static void error(String tag, String message, [Object? error, StackTrace? stackTrace]) {
+  static void error(
+    String tag,
+    String message, [
+    Object? error,
+    StackTrace? stackTrace,
+  ]) {
     _log('❌ [ERROR]', message, _red, tag);
     if (error != null) {
-      dev.log('$_red$error$_reset', name: tag, error: error, stackTrace: stackTrace);
+      dev.log(
+        '$_red$error$_reset',
+        name: tag,
+        error: error,
+        stackTrace: stackTrace,
+      );
     }
   }
 
@@ -49,7 +64,9 @@ class AppLogger {
   }
 
   static void _log(String prefix, String message, String color, String tag) {
-    final formatted = _useAnsiColors ? '$color$prefix $message$_reset' : '$prefix $message';
+    final formatted = _useAnsiColors
+        ? '$color$prefix $message$_reset'
+        : '$prefix $message';
     dev.log(formatted, name: tag);
   }
 }

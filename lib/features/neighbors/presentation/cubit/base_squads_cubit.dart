@@ -10,13 +10,16 @@ abstract class BaseSquadsState extends Equatable {
 }
 
 class BaseSquadsInitial extends BaseSquadsState {}
+
 class BaseSquadsLoading extends BaseSquadsState {}
+
 class BaseSquadsLoaded extends BaseSquadsState {
   final List<BaseSquadEntity> squads;
   const BaseSquadsLoaded(this.squads);
   @override
   List<Object> get props => [squads];
 }
+
 class BaseSquadsError extends BaseSquadsState {
   final String message;
   const BaseSquadsError(this.message);
