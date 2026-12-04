@@ -162,7 +162,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 Center(
                   child: Column(
                     children: [
-                      Text('Rondón 1.0', style: context.textTheme.bodySmall),
+                      Text('Rondón 1.1', style: context.textTheme.bodySmall),
                       const SizedBox(height: 2),
                       Text(
                         'Guardia vecinal, datos en tu dispositivo.',
