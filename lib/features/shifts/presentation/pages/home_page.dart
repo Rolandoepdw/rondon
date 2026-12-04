@@ -19,6 +19,7 @@ import 'package:rondon/features/shifts/presentation/cubit/shifts_cubit.dart';
 import 'package:rondon/features/shifts/presentation/pages/audit_shift_page.dart';
 import 'package:rondon/features/shifts/presentation/widgets/generate_range_dialog.dart';
 import 'package:rondon/features/shifts/presentation/widgets/replacement_bottom_sheet.dart';
+import 'package:rondon/features/shifts/presentation/widgets/shift_editor_sheet.dart';
 import 'package:rondon/injection_container.dart';
 
 class HomePage extends StatelessWidget {
@@ -540,6 +541,12 @@ class _ShiftTicket extends StatelessWidget {
                       onPressed: () => _showWhatsAppSheet(context, shift),
                     ),
                     if (!audited)
+                      AppButton.secondary(
+                        label: 'Ajustar',
+                        icon: Icons.tune,
+                        onPressed: () => _openEditor(context),
+                      ),
+                    if (!audited)
                       AppButton.primary(
                         label: 'Auditar',
                         icon: Icons.fact_check_outlined,
@@ -587,6 +594,11 @@ class _ShiftTicket extends StatelessWidget {
         originalNeighbor: neighbor,
       ),
     );
+  }
+
+  void _openEditor(BuildContext context) {
+    if (shift.status == ShiftStatus.auditado) return;
+    context.showThemedBottomSheet(child: ShiftEditorSheet(shift: shift));
   }
 
   void _showWhatsAppSheet(BuildContext context, ScheduledShiftEntity shift) {

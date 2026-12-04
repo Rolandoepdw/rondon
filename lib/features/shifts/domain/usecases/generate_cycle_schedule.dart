@@ -86,10 +86,13 @@ class GenerateCycleSchedule implements UseCase<void, GenerateParams> {
 
     // Existing shifts close to the window matter for rest: a shift three days
     // before or after a generated date must still block the assignment.
-    final buffer = Duration(days: minDays + 1);
+    // Calendar arithmetic, not Duration, so DST changes do not repeat a day.
+    final buffer = minDays + 1;
+    final windowStart = DateTime(start.year, start.month, start.day - buffer);
+    final windowEnd = DateTime(end.year, end.month, end.day + buffer);
     final existingEither = await shiftRepository.getShiftsByDateRange(
-      start.subtract(buffer),
-      end.add(buffer),
+      windowStart,
+      windowEnd,
     );
 
     return existingEither.fold((failure) => Left(failure), (

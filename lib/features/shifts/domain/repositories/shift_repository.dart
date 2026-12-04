@@ -1,5 +1,6 @@
 import 'package:dartz/dartz.dart';
 import 'package:rondon/core/error/failures.dart';
+import 'package:rondon/features/shifts/domain/entities/assignment_change.dart';
 import 'package:rondon/features/shifts/domain/entities/scheduled_shift.dart';
 import 'package:rondon/features/neighbors/domain/entities/neighbor.dart';
 
@@ -41,5 +42,17 @@ abstract class IShiftRepository {
     String neighborId,
     DateTime targetDate,
     int minDays,
+  );
+
+  /// Read-only evaluation of a manual planning change. Used by the UI to show
+  /// hard/soft warnings before applying.
+  Future<Either<Failure, AssignmentChangeEvaluation>> evaluateAssignmentChange(
+    AssignmentChangeRequest request,
+  );
+
+  /// Applies a manual planning change atomically. Returns [applied] false when
+  /// hard violations exist or soft violations require an override/reason.
+  Future<Either<Failure, AssignmentChangeResult>> changeAssignment(
+    AssignmentChangeRequest request,
   );
 }

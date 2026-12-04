@@ -15,6 +15,7 @@ import 'package:rondon/features/shifts/domain/entities/scheduled_shift.dart';
 import 'package:rondon/features/shifts/presentation/cubit/shifts_cubit.dart';
 import 'package:rondon/features/shifts/presentation/pages/audit_shift_page.dart';
 import 'package:rondon/features/shifts/presentation/widgets/generate_range_dialog.dart';
+import 'package:rondon/features/shifts/presentation/widgets/shift_editor_sheet.dart';
 
 class CalendarPage extends StatefulWidget {
   const CalendarPage({super.key});
@@ -338,6 +339,11 @@ class _CalendarPageState extends State<CalendarPage> {
                           ),
                         )
                       : null,
+                  onAdjust: shift.status == ShiftStatus.auditado
+                      ? null
+                      : () => context.showThemedBottomSheet(
+                          child: ShiftEditorSheet(shift: shift),
+                        ),
                 ),
               ),
             ),
@@ -393,8 +399,9 @@ class _CalendarPageState extends State<CalendarPage> {
 class _DayShift extends StatelessWidget {
   final ScheduledShiftEntity shift;
   final VoidCallback? onAudit;
+  final VoidCallback? onAdjust;
 
-  const _DayShift({required this.shift, this.onAudit});
+  const _DayShift({required this.shift, this.onAudit, this.onAdjust});
 
   @override
   Widget build(BuildContext context) {
@@ -451,15 +458,26 @@ class _DayShift extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
           ],
-          if (onAudit != null) ...[
+          if (onAudit != null || onAdjust != null) ...[
             const SizedBox(height: AppSizes.sm),
-            Align(
-              alignment: Alignment.centerRight,
-              child: AppButton.tertiary(
-                label: 'Auditar',
-                icon: Icons.fact_check_outlined,
-                onPressed: onAudit,
-              ),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: AppSizes.xs,
+              runSpacing: AppSizes.xs,
+              children: [
+                if (onAdjust != null)
+                  AppButton.tertiary(
+                    label: 'Ajustar',
+                    icon: Icons.tune,
+                    onPressed: onAdjust,
+                  ),
+                if (onAudit != null)
+                  AppButton.tertiary(
+                    label: 'Auditar',
+                    icon: Icons.fact_check_outlined,
+                    onPressed: onAudit,
+                  ),
+              ],
             ),
           ],
         ],

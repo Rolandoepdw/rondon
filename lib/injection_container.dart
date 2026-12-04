@@ -14,6 +14,7 @@ import 'package:rondon/features/settings/data/repositories/settings_repository_i
 import 'package:rondon/features/settings/domain/repositories/settings_repository.dart';
 
 import 'package:rondon/features/shifts/presentation/cubit/shifts_cubit.dart';
+import 'package:rondon/features/shifts/presentation/cubit/shift_editor_cubit.dart';
 import 'package:rondon/features/neighbors/presentation/cubit/neighbors_cubit.dart';
 import 'package:rondon/features/shifts/presentation/cubit/shift_templates_cubit.dart';
 import 'package:rondon/features/neighbors/presentation/cubit/base_squads_cubit.dart';
@@ -48,6 +49,9 @@ Future<void> init() async {
   sl.registerFactory(() => NeighborsCubit(repository: sl()));
   sl.registerFactory(() => ShiftTemplatesCubit(repository: sl()));
   sl.registerFactory(() => BaseSquadsCubit(repository: sl()));
+  sl.registerFactory(
+    () => ShiftEditorCubit(shiftRepository: sl(), neighborRepository: sl()),
+  );
 
   //! Repositories
   sl.registerLazySingleton<INeighborRepository>(

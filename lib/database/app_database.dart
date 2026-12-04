@@ -36,7 +36,7 @@ class AppDatabase {
 
       return await openDatabase(
         path,
-        version: 3,
+        version: 4,
         onCreate: _createDB,
         onUpgrade: _onUpgrade,
         onConfigure: _onConfigure,
@@ -83,6 +83,14 @@ class AppDatabase {
         CREATE UNIQUE INDEX IF NOT EXISTS idx_shifts_date_template
         ON scheduled_shifts(date, shift_template_id)
       ''');
+    }
+
+    if (oldVersion < 4) {
+      AppLogger.update(
+        'DATABASE',
+        'Migrating schema to v4 (manual change log)',
+      );
+      await _createChangeLog(db);
     }
   }
 
@@ -224,6 +232,9 @@ class AppDatabase {
         END;
       ''');
 
+      // 8. Manual planning change log
+      await _createChangeLog(db);
+
       // Indexes
       await db.execute(
         'CREATE INDEX idx_shifts_date ON scheduled_shifts(date)',
@@ -252,6 +263,32 @@ class AppDatabase {
       AppLogger.error('DATABASE', 'Table creation failed', e);
       rethrow;
     }
+  }
+
+  Future _createChangeLog(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS schedule_change_log (
+        id TEXT PRIMARY KEY,
+        action TEXT NOT NULL CHECK (action IN ('ADD', 'REMOVE', 'MOVE', 'SWAP', 'REPLACE')),
+        shift_id TEXT NOT NULL,
+        neighbor_id TEXT NOT NULL,
+        target_shift_id TEXT,
+        target_neighbor_id TEXT,
+        reason TEXT,
+        violations TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        FOREIGN KEY (shift_id) REFERENCES scheduled_shifts(id) ON DELETE CASCADE,
+        FOREIGN KEY (neighbor_id) REFERENCES neighbors(id) ON DELETE RESTRICT,
+        FOREIGN KEY (target_shift_id) REFERENCES scheduled_shifts(id) ON DELETE SET NULL,
+        FOREIGN KEY (target_neighbor_id) REFERENCES neighbors(id) ON DELETE SET NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_change_log_shift ON schedule_change_log(shift_id)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_change_log_created ON schedule_change_log(created_at)',
+    );
   }
 
   Future close() async {

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dartz/dartz.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
@@ -6,6 +8,7 @@ import 'package:rondon/core/utils/app_logger.dart';
 import 'package:rondon/database/app_database.dart';
 import 'package:rondon/features/neighbors/domain/entities/neighbor.dart';
 import 'package:rondon/features/neighbors/domain/repositories/neighbor_repository.dart';
+import 'package:rondon/features/shifts/domain/entities/assignment_change.dart';
 import 'package:rondon/features/shifts/domain/entities/scheduled_shift.dart';
 import 'package:rondon/features/shifts/domain/entities/shift_template.dart';
 import 'package:rondon/features/shifts/domain/repositories/shift_repository.dart';
@@ -288,6 +291,16 @@ class ShiftRepositoryImpl implements IShiftRepository {
           await txn.insert('shift_assignments', newAssignment.toMap());
         }
 
+        await txn.insert('schedule_change_log', {
+          'id': const Uuid().v4(),
+          'action': 'REPLACE',
+          'shift_id': shiftId,
+          'neighbor_id': originalNeighborId,
+          'target_neighbor_id': substituteNeighborId,
+          'reason': null,
+          'violations': null,
+        });
+
         final status = await _coverageStatus(txn, shiftId);
         await txn.update(
           'scheduled_shifts',
@@ -526,6 +539,731 @@ class ShiftRepositoryImpl implements IShiftRepository {
     }
   }
 
+  @override
+  Future<Either<Failure, AssignmentChangeEvaluation>> evaluateAssignmentChange(
+    AssignmentChangeRequest request,
+  ) async {
+    try {
+      final db = await appDatabase.database;
+      return Right(await _evaluateAssignmentChange(db, request));
+    } catch (e) {
+      return Left(DatabaseFailure(e.toString()));
+    }
+  }
+
+  @override
+  Future<Either<Failure, AssignmentChangeResult>> changeAssignment(
+    AssignmentChangeRequest request,
+  ) async {
+    try {
+      final db = await appDatabase.database;
+      final result = await db
+          .transaction<Either<Failure, AssignmentChangeResult>>((txn) async {
+            final evaluation = await _evaluateAssignmentChange(txn, request);
+            if (evaluation.hasHardViolation) {
+              return Right(
+                AssignmentChangeResult(evaluation: evaluation, applied: false),
+              );
+            }
+            if (evaluation.hasSoftViolation && !request.allowOverride) {
+              return Right(
+                AssignmentChangeResult(evaluation: evaluation, applied: false),
+              );
+            }
+            if (evaluation.hasSoftViolation &&
+                request.allowOverride &&
+                (request.reason?.trim().isEmpty ?? true)) {
+              final withReason = AssignmentChangeEvaluation(
+                request: request,
+                violations: [
+                  ...evaluation.violations,
+                  const RuleViolation.hard(
+                    RuleViolationCode.reasonRequired,
+                    'Escribe un motivo para aplicar la excepción.',
+                  ),
+                ],
+              );
+              return Right(
+                AssignmentChangeResult(evaluation: withReason, applied: false),
+              );
+            }
+
+            await _applyAssignmentChange(txn, request, evaluation);
+            return Right(
+              AssignmentChangeResult(evaluation: evaluation, applied: true),
+            );
+          });
+      return result;
+    } catch (e) {
+      return Left(DatabaseFailure(e.toString()));
+    }
+  }
+
+  Future<AssignmentChangeEvaluation> _evaluateAssignmentChange(
+    DatabaseExecutor db,
+    AssignmentChangeRequest request,
+  ) async {
+    final violations = <RuleViolation>[];
+    final primary = await _loadShiftContext(db, request.shiftId);
+    if (primary == null) {
+      return AssignmentChangeEvaluation(
+        request: request,
+        violations: const [
+          RuleViolation.hard(
+            RuleViolationCode.shiftNotFound,
+            'Turno no encontrado.',
+          ),
+        ],
+      );
+    }
+    if (primary.isAudited) {
+      return AssignmentChangeEvaluation(
+        request: request,
+        violations: const [
+          RuleViolation.hard(
+            RuleViolationCode.shiftAudited,
+            'El turno ya está auditado. Reábrelo antes de cambiarlo.',
+          ),
+        ],
+      );
+    }
+
+    _ShiftContext? target;
+    if (request.targetShiftId != null) {
+      target = await _loadShiftContext(db, request.targetShiftId!);
+      if (target == null) {
+        return AssignmentChangeEvaluation(
+          request: request,
+          violations: const [
+            RuleViolation.hard(
+              RuleViolationCode.shiftNotFound,
+              'Turno destino no encontrado.',
+            ),
+          ],
+        );
+      }
+      if (target.isAudited) {
+        return AssignmentChangeEvaluation(
+          request: request,
+          violations: const [
+            RuleViolation.hard(
+              RuleViolationCode.shiftAudited,
+              'El turno destino ya está auditado.',
+            ),
+          ],
+        );
+      }
+    }
+
+    final neighborRow = await _loadNeighborRow(db, request.neighborId);
+    if (neighborRow == null) {
+      return AssignmentChangeEvaluation(
+        request: request,
+        violations: const [
+          RuleViolation.hard(
+            RuleViolationCode.neighborNotFound,
+            'Vecino no encontrado.',
+          ),
+        ],
+      );
+    }
+    if ((neighborRow['is_active'] as int? ?? 0) != 1) {
+      return AssignmentChangeEvaluation(
+        request: request,
+        violations: const [
+          RuleViolation.hard(
+            RuleViolationCode.neighborInactive,
+            'El vecino está inactivo. Reactívalo antes de asignarlo.',
+          ),
+        ],
+      );
+    }
+
+    final primaryAssignments = await _loadAssignmentSnapshots(db, primary.id);
+    final targetAssignments = target == null
+        ? <_AssignmentSnapshot>[]
+        : await _loadAssignmentSnapshots(db, target.id);
+
+    _AssignmentSnapshot? sourceAssignment;
+    _AssignmentSnapshot? targetAssignment;
+    if (request.type != AssignmentChangeType.add) {
+      sourceAssignment = _findAssignment(
+        primaryAssignments,
+        request.neighborId,
+      );
+      if (sourceAssignment == null) {
+        return AssignmentChangeEvaluation(
+          request: request,
+          violations: const [
+            RuleViolation.hard(
+              RuleViolationCode.assignmentNotFound,
+              'La asignación de origen no existe.',
+            ),
+          ],
+        );
+      }
+      if (!sourceAssignment.isPending) {
+        return AssignmentChangeEvaluation(
+          request: request,
+          violations: const [
+            RuleViolation.hard(
+              RuleViolationCode.assignmentLocked,
+              'La asignación ya tiene asistencia registrada y no se puede mover.',
+            ),
+          ],
+        );
+      }
+      if (sourceAssignment.isSubstitute &&
+          (request.type == AssignmentChangeType.move ||
+              request.type == AssignmentChangeType.swap)) {
+        return AssignmentChangeEvaluation(
+          request: request,
+          violations: const [
+            RuleViolation.hard(
+              RuleViolationCode.substituteNotAllowed,
+              'Regulariza primero al refuerzo: no se puede mover ni intercambiar un sustituto.',
+            ),
+          ],
+        );
+      }
+    }
+
+    switch (request.type) {
+      case AssignmentChangeType.add:
+        if (_findAssignment(primaryAssignments, request.neighborId) != null) {
+          violations.add(
+            const RuleViolation.hard(
+              RuleViolationCode.duplicateInShift,
+              'El vecino ya está asignado a este turno.',
+            ),
+          );
+        }
+      case AssignmentChangeType.remove:
+        break;
+      case AssignmentChangeType.move:
+        if (target == null || target.id == primary.id) {
+          violations.add(
+            const RuleViolation.hard(
+              RuleViolationCode.shiftNotFound,
+              'Selecciona un turno destino distinto.',
+            ),
+          );
+        } else if (_findAssignment(targetAssignments, request.neighborId) !=
+            null) {
+          violations.add(
+            const RuleViolation.hard(
+              RuleViolationCode.slotOccupied,
+              'El vecino ya está asignado al turno destino.',
+            ),
+          );
+        } else if (_effectiveCount(targetAssignments) >= target.targetQuota) {
+          violations.add(
+            const RuleViolation.hard(
+              RuleViolationCode.slotOccupied,
+              'El turno destino no tiene una vacante libre.',
+            ),
+          );
+        }
+      case AssignmentChangeType.swap:
+        if (target == null || target.id == primary.id) {
+          violations.add(
+            const RuleViolation.hard(
+              RuleViolationCode.sameShiftSwap,
+              'Selecciona dos turnos distintos para intercambiar.',
+            ),
+          );
+        }
+        final targetNeighborId = request.targetNeighborId;
+        if (targetNeighborId == null ||
+            targetNeighborId == request.neighborId) {
+          violations.add(
+            const RuleViolation.hard(
+              RuleViolationCode.targetAssignmentNotFound,
+              'Selecciona la asignación que quieres intercambiar.',
+            ),
+          );
+        } else {
+          targetAssignment = _findAssignment(
+            targetAssignments,
+            targetNeighborId,
+          );
+          if (targetAssignment == null) {
+            violations.add(
+              const RuleViolation.hard(
+                RuleViolationCode.targetAssignmentNotFound,
+                'La asignación de destino no existe.',
+              ),
+            );
+          } else if (!targetAssignment.isPending) {
+            violations.add(
+              const RuleViolation.hard(
+                RuleViolationCode.assignmentLocked,
+                'La asignación de destino ya tiene asistencia registrada.',
+              ),
+            );
+          } else if (targetAssignment.isSubstitute) {
+            violations.add(
+              const RuleViolation.hard(
+                RuleViolationCode.substituteNotAllowed,
+                'No se puede intercambiar con un refuerzo.',
+              ),
+            );
+          }
+        }
+    }
+
+    if (violations.any((violation) => violation.isHard)) {
+      return AssignmentChangeEvaluation(
+        request: request,
+        violations: violations,
+      );
+    }
+
+    final settings = await db.query(
+      'app_settings',
+      where: 'key IN (?, ?)',
+      whereArgs: ['min_days_between_shifts', 'allow_under_quota'],
+    );
+    final settingsMap = {
+      for (final row in settings) row['key'] as String: row['value'] as String,
+    };
+    final minDays =
+        int.tryParse(settingsMap['min_days_between_shifts'] ?? '') ?? 3;
+    final allowUnderQuota = settingsMap['allow_under_quota'] == '1';
+
+    if (request.type != AssignmentChangeType.remove) {
+      final targetDate = request.type == AssignmentChangeType.add
+          ? primary.date
+          : target!.date;
+      final excludedShiftIds = [primary.id, if (target != null) target.id];
+      await _checkNeighborAvailability(
+        db: db,
+        neighborId: request.neighborId,
+        targetDate: targetDate,
+        excludedShiftIds: excludedShiftIds,
+        minDays: minDays,
+        label: _neighborName(neighborRow),
+        violations: violations,
+      );
+
+      final targetTemplate = request.type == AssignmentChangeType.add
+          ? primary
+          : target!;
+      _checkGender(
+        neighborRow: neighborRow,
+        template: targetTemplate,
+        label: _neighborName(neighborRow),
+        violations: violations,
+      );
+    }
+
+    if (request.type == AssignmentChangeType.swap && targetAssignment != null) {
+      final targetNeighborRow = await _loadNeighborRow(
+        db,
+        targetAssignment.neighborId,
+      );
+      if (targetNeighborRow != null) {
+        await _checkNeighborAvailability(
+          db: db,
+          neighborId: targetAssignment.neighborId,
+          targetDate: primary.date,
+          excludedShiftIds: [primary.id, target!.id],
+          minDays: minDays,
+          label: _neighborName(targetNeighborRow),
+          violations: violations,
+        );
+        _checkGender(
+          neighborRow: targetNeighborRow,
+          template: primary,
+          label: _neighborName(targetNeighborRow),
+          violations: violations,
+        );
+      }
+    }
+
+    final primaryResult = _resultingAssignments(
+      existing: primaryAssignments,
+      removeNeighborId: request.type == AssignmentChangeType.add
+          ? null
+          : request.neighborId,
+      addNeighborId: request.type == AssignmentChangeType.swap
+          ? request.targetNeighborId
+          : request.type == AssignmentChangeType.add
+          ? request.neighborId
+          : null,
+      template: primary,
+      neighborRow: request.type == AssignmentChangeType.swap
+          ? await _loadNeighborRow(db, request.targetNeighborId!)
+          : neighborRow,
+    );
+    _checkCoverage(
+      shift: primary,
+      assignments: primaryResult,
+      allowUnderQuota: allowUnderQuota,
+      violations: violations,
+    );
+
+    if (target != null) {
+      final targetResult = _resultingAssignments(
+        existing: targetAssignments,
+        removeNeighborId: request.type == AssignmentChangeType.swap
+            ? request.targetNeighborId
+            : null,
+        addNeighborId: request.type == AssignmentChangeType.add
+            ? null
+            : request.neighborId,
+        template: target,
+        neighborRow: neighborRow,
+      );
+      _checkCoverage(
+        shift: target,
+        assignments: targetResult,
+        allowUnderQuota: allowUnderQuota,
+        violations: violations,
+      );
+    }
+
+    return AssignmentChangeEvaluation(request: request, violations: violations);
+  }
+
+  Future<void> _applyAssignmentChange(
+    DatabaseExecutor db,
+    AssignmentChangeRequest request,
+    AssignmentChangeEvaluation evaluation,
+  ) async {
+    final affectedShiftIds = <String>{request.shiftId};
+    if (request.targetShiftId != null) {
+      affectedShiftIds.add(request.targetShiftId!);
+    }
+
+    switch (request.type) {
+      case AssignmentChangeType.add:
+        final shift = await _loadShiftContext(db, request.shiftId);
+        final neighborRow = await _loadNeighborRow(db, request.neighborId);
+        await db.insert(
+          'shift_assignments',
+          _newAssignmentMap(
+            shiftId: request.shiftId,
+            neighborId: request.neighborId,
+            effectiveProfile: _effectiveProfile(
+              neighborRow!,
+              shift!.templateMap,
+            ),
+          ),
+        );
+      case AssignmentChangeType.remove:
+        await db.delete(
+          'shift_assignments',
+          where: 'scheduled_shift_id = ? AND neighbor_id = ?',
+          whereArgs: [request.shiftId, request.neighborId],
+        );
+      case AssignmentChangeType.move:
+        final target = await _loadShiftContext(db, request.targetShiftId!);
+        final neighborRow = await _loadNeighborRow(db, request.neighborId);
+        await db.update(
+          'shift_assignments',
+          {
+            'scheduled_shift_id': request.targetShiftId,
+            'effective_operational_profile': _effectiveProfile(
+              neighborRow!,
+              target!.templateMap,
+            ).value,
+          },
+          where: 'scheduled_shift_id = ? AND neighbor_id = ?',
+          whereArgs: [request.shiftId, request.neighborId],
+        );
+      case AssignmentChangeType.swap:
+        final target = await _loadShiftContext(db, request.targetShiftId!);
+        final primary = await _loadShiftContext(db, request.shiftId);
+        final sourceNeighbor = await _loadNeighborRow(db, request.neighborId);
+        final targetNeighbor = await _loadNeighborRow(
+          db,
+          request.targetNeighborId!,
+        );
+
+        await db.delete(
+          'shift_assignments',
+          where: 'scheduled_shift_id = ? AND neighbor_id = ?',
+          whereArgs: [request.shiftId, request.neighborId],
+        );
+        await db.delete(
+          'shift_assignments',
+          where: 'scheduled_shift_id = ? AND neighbor_id = ?',
+          whereArgs: [request.targetShiftId, request.targetNeighborId],
+        );
+        await db.insert(
+          'shift_assignments',
+          _newAssignmentMap(
+            shiftId: request.shiftId,
+            neighborId: request.targetNeighborId!,
+            effectiveProfile: _effectiveProfile(
+              targetNeighbor!,
+              primary!.templateMap,
+            ),
+          ),
+        );
+        await db.insert(
+          'shift_assignments',
+          _newAssignmentMap(
+            shiftId: request.targetShiftId!,
+            neighborId: request.neighborId,
+            effectiveProfile: _effectiveProfile(
+              sourceNeighbor!,
+              target!.templateMap,
+            ),
+          ),
+        );
+    }
+
+    for (final shiftId in affectedShiftIds) {
+      final status = await _coverageStatus(db, shiftId);
+      await db.update(
+        'scheduled_shifts',
+        {'status': status},
+        where: 'id = ?',
+        whereArgs: [shiftId],
+      );
+    }
+
+    await db.insert('schedule_change_log', {
+      'id': const Uuid().v4(),
+      'action': request.type.name.toUpperCase(),
+      'shift_id': request.shiftId,
+      'neighbor_id': request.neighborId,
+      'target_shift_id': request.targetShiftId,
+      'target_neighbor_id': request.targetNeighborId,
+      'reason': request.reason?.trim().isEmpty ?? true
+          ? null
+          : request.reason!.trim(),
+      'violations': jsonEncode(
+        evaluation.violations.map((violation) => violation.toJson()).toList(),
+      ),
+    });
+  }
+
+  Map<String, Object?> _newAssignmentMap({
+    required String shiftId,
+    required String neighborId,
+    required OperationalProfile effectiveProfile,
+  }) {
+    return {
+      'id': const Uuid().v4(),
+      'scheduled_shift_id': shiftId,
+      'neighbor_id': neighborId,
+      'is_substitute': 0,
+      'substitute_for_neighbor_id': null,
+      'attendance_status': AttendanceStatus.pendiente.value,
+      'effective_operational_profile': effectiveProfile.value,
+      'balance_impacted': 0,
+    };
+  }
+
+  Future<_ShiftContext?> _loadShiftContext(
+    DatabaseExecutor db,
+    String shiftId,
+  ) async {
+    final rows = await db.rawQuery(
+      '''
+      SELECT s.*, t.name AS template_name, t.allowed_gender, t.target_quota,
+             t.min_active_profiles, t.start_time, t.end_time
+      FROM scheduled_shifts s
+      JOIN shift_templates t ON s.shift_template_id = t.id
+      WHERE s.id = ?
+    ''',
+      [shiftId],
+    );
+    if (rows.isEmpty) return null;
+    return _ShiftContext.fromRow(rows.first);
+  }
+
+  Future<Map<String, Object?>?> _loadNeighborRow(
+    DatabaseExecutor db,
+    String neighborId,
+  ) async {
+    final rows = await db.query(
+      'neighbors',
+      where: 'id = ?',
+      whereArgs: [neighborId],
+    );
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  Future<List<_AssignmentSnapshot>> _loadAssignmentSnapshots(
+    DatabaseExecutor db,
+    String shiftId,
+  ) async {
+    final rows = await db.query(
+      'shift_assignments',
+      where: 'scheduled_shift_id = ?',
+      whereArgs: [shiftId],
+    );
+    return rows.map(_AssignmentSnapshot.fromRow).toList();
+  }
+
+  _AssignmentSnapshot? _findAssignment(
+    List<_AssignmentSnapshot> assignments,
+    String neighborId,
+  ) {
+    for (final assignment in assignments) {
+      if (assignment.neighborId == neighborId) return assignment;
+    }
+    return null;
+  }
+
+  int _effectiveCount(List<_AssignmentSnapshot> assignments) =>
+      assignments.where((assignment) => !assignment.isAbsent).length;
+
+  List<_AssignmentSnapshot> _resultingAssignments({
+    required List<_AssignmentSnapshot> existing,
+    required String? removeNeighborId,
+    required String? addNeighborId,
+    required _ShiftContext template,
+    required Map<String, Object?>? neighborRow,
+  }) {
+    final result = existing
+        .where((assignment) => assignment.neighborId != removeNeighborId)
+        .toList();
+    if (addNeighborId != null && neighborRow != null) {
+      result.add(
+        _AssignmentSnapshot.virtual(
+          neighborId: addNeighborId,
+          effectiveProfile: _effectiveProfile(
+            neighborRow,
+            template.templateMap,
+          ),
+        ),
+      );
+    }
+    return result;
+  }
+
+  Future<void> _checkNeighborAvailability({
+    required DatabaseExecutor db,
+    required String neighborId,
+    required DateTime targetDate,
+    required List<String> excludedShiftIds,
+    required int minDays,
+    required String label,
+    required List<RuleViolation> violations,
+  }) async {
+    final placeholders = List.filled(excludedShiftIds.length, '?').join(', ');
+    final rows = await db.rawQuery(
+      '''
+      SELECT s.date
+      FROM scheduled_shifts s
+      JOIN shift_assignments a ON s.id = a.scheduled_shift_id
+      WHERE a.neighbor_id = ?
+        AND a.attendance_status != 'FALTA'
+        AND s.id NOT IN ($placeholders)
+    ''',
+      [neighborId, ...excludedShiftIds],
+    );
+
+    for (final row in rows) {
+      final date = DateTime.parse(row['date'] as String);
+      final difference = _dayDifference(date, targetDate).abs();
+      if (difference == 0) {
+        violations.add(
+          RuleViolation.hard(
+            RuleViolationCode.sameDayConflict,
+            '$label ya tiene otro turno el mismo día.',
+          ),
+        );
+        return;
+      }
+      if (difference <= minDays) {
+        violations.add(
+          RuleViolation.soft(
+            RuleViolationCode.restPeriod,
+            '$label no cumple el descanso mínimo de $minDays días '
+            '(quedaría a $difference).',
+          ),
+        );
+        return;
+      }
+    }
+  }
+
+  void _checkGender({
+    required Map<String, Object?> neighborRow,
+    required _ShiftContext template,
+    required String label,
+    required List<RuleViolation> violations,
+  }) {
+    final isWoman = neighborRow['gender'] == Gender.female.value;
+    if (template.allowedGender == AllowedGenderPolicy.femaleOnly && !isWoman) {
+      violations.add(
+        RuleViolation.soft(
+          RuleViolationCode.genderPolicy,
+          '$label no puede entrar en un turno de solo mujeres.',
+        ),
+      );
+    }
+  }
+
+  void _checkCoverage({
+    required _ShiftContext shift,
+    required List<_AssignmentSnapshot> assignments,
+    required bool allowUnderQuota,
+    required List<RuleViolation> violations,
+  }) {
+    final effective = assignments
+        .where((assignment) => !assignment.isAbsent)
+        .toList();
+    final activeCount = effective
+        .where(
+          (assignment) =>
+              assignment.effectiveProfile == OperationalProfile.active,
+        )
+        .length;
+
+    if (effective.length > shift.targetQuota) {
+      violations.add(
+        RuleViolation.soft(
+          RuleViolationCode.targetQuota,
+          '${shift.templateName} queda por encima del cupo '
+          '(${effective.length}/${shift.targetQuota}).',
+        ),
+      );
+    } else if (effective.length < shift.targetQuota) {
+      if (!allowUnderQuota) {
+        violations.add(
+          RuleViolation.soft(
+            RuleViolationCode.underQuotaNotAllowed,
+            'La configuración no permite dejar ${shift.templateName} con déficit.',
+          ),
+        );
+      } else {
+        violations.add(
+          RuleViolation.soft(
+            RuleViolationCode.targetQuota,
+            '${shift.templateName} queda con déficit '
+            '(${effective.length}/${shift.targetQuota}).',
+          ),
+        );
+      }
+    }
+
+    if (activeCount < shift.minActiveProfiles) {
+      violations.add(
+        RuleViolation.soft(
+          RuleViolationCode.minActiveProfiles,
+          '${shift.templateName} queda por debajo del mínimo de activos '
+          '($activeCount/${shift.minActiveProfiles}).',
+        ),
+      );
+    }
+  }
+
+  String _neighborName(Map<String, Object?> row) =>
+      row['full_name'] as String? ?? 'El vecino';
+
+  int _dayDifference(DateTime a, DateTime b) {
+    final utcA = DateTime.utc(a.year, a.month, a.day);
+    final utcB = DateTime.utc(b.year, b.month, b.day);
+    return utcB.difference(utcA).inDays;
+  }
+
   // Helpers
   Future<List<ShiftAssignmentEntity>> _getAssignmentsForShift(
     Database db,
@@ -564,5 +1302,90 @@ class ShiftRepositoryImpl implements IShiftRepository {
     );
     if (result.isNotEmpty) return ShiftTemplateEntity.fromMap(result.first);
     return null;
+  }
+}
+
+class _ShiftContext {
+  final String id;
+  final DateTime date;
+  final ShiftStatus status;
+  final String shiftTemplateId;
+  final String templateName;
+  final AllowedGenderPolicy allowedGender;
+  final int targetQuota;
+  final int minActiveProfiles;
+
+  const _ShiftContext({
+    required this.id,
+    required this.date,
+    required this.status,
+    required this.shiftTemplateId,
+    required this.templateName,
+    required this.allowedGender,
+    required this.targetQuota,
+    required this.minActiveProfiles,
+  });
+
+  bool get isAudited => status == ShiftStatus.auditado;
+
+  Map<String, Object?> get templateMap => {
+    'allowed_gender': allowedGender.value,
+  };
+
+  factory _ShiftContext.fromRow(Map<String, Object?> row) {
+    return _ShiftContext(
+      id: row['id'] as String,
+      date: DateTime.parse(row['date'] as String),
+      status: ShiftStatus.fromString(row['status'] as String),
+      shiftTemplateId: row['shift_template_id'] as String,
+      templateName: row['template_name'] as String,
+      allowedGender: AllowedGenderPolicy.fromString(
+        row['allowed_gender'] as String,
+      ),
+      targetQuota: row['target_quota'] as int,
+      minActiveProfiles: row['min_active_profiles'] as int,
+    );
+  }
+}
+
+class _AssignmentSnapshot {
+  final String neighborId;
+  final AttendanceStatus attendanceStatus;
+  final OperationalProfile effectiveProfile;
+  final bool isSubstitute;
+
+  const _AssignmentSnapshot({
+    required this.neighborId,
+    required this.attendanceStatus,
+    required this.effectiveProfile,
+    required this.isSubstitute,
+  });
+
+  bool get isPending => attendanceStatus == AttendanceStatus.pendiente;
+  bool get isAbsent => attendanceStatus == AttendanceStatus.falta;
+
+  factory _AssignmentSnapshot.fromRow(Map<String, Object?> row) {
+    return _AssignmentSnapshot(
+      neighborId: row['neighbor_id'] as String,
+      attendanceStatus: AttendanceStatus.fromString(
+        row['attendance_status'] as String,
+      ),
+      effectiveProfile: OperationalProfile.fromString(
+        row['effective_operational_profile'] as String,
+      ),
+      isSubstitute: (row['is_substitute'] as int? ?? 0) == 1,
+    );
+  }
+
+  factory _AssignmentSnapshot.virtual({
+    required String neighborId,
+    required OperationalProfile effectiveProfile,
+  }) {
+    return _AssignmentSnapshot(
+      neighborId: neighborId,
+      attendanceStatus: AttendanceStatus.pendiente,
+      effectiveProfile: effectiveProfile,
+      isSubstitute: false,
+    );
   }
 }

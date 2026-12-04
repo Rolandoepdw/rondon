@@ -126,8 +126,8 @@ class ShiftsCubit extends Cubit<ShiftsState> {
     emit(state.copyWith(dashboardLoading: true, clearError: true));
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final yesterday = today.subtract(const Duration(days: 1));
-    final historyStart = today.subtract(const Duration(days: 45));
+    final yesterday = DateTime(today.year, today.month, today.day - 1);
+    final historyStart = DateTime(today.year, today.month, today.day - 45);
 
     final results = await Future.wait([
       repository.getShiftsByDateRange(today, today),
@@ -343,6 +343,10 @@ class ShiftsCubit extends Cubit<ShiftsState> {
   void dismissMessage() {
     if (state.errorMessage == null && state.successMessage == null) return;
     emit(state.copyWith(clearError: true, clearSuccess: true));
+  }
+
+  Future<void> refreshAfterChange() async {
+    await _refreshVisibleSlices();
   }
 
   void clearReplacementCandidates() {

@@ -11,11 +11,11 @@ Future<void> showGenerateRangeDialog(BuildContext context) async {
   final today = DateTime(now.year, now.month, now.day);
   final range = await showDateRangePicker(
     context: context,
-    firstDate: today.subtract(const Duration(days: 30)),
-    lastDate: today.add(const Duration(days: 365)),
+    firstDate: DateTime(today.year, today.month, today.day - 30),
+    lastDate: DateTime(today.year, today.month, today.day + 365),
     initialDateRange: DateTimeRange(
       start: today,
-      end: today.add(const Duration(days: 30)),
+      end: DateTime(today.year, today.month, today.day + 30),
     ),
     helpText: 'Planificar guardias',
     saveText: 'Generar',

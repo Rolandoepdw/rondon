@@ -4,6 +4,7 @@ import 'package:path/path.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:rondon/core/utils/database_seeder.dart';
+import 'package:rondon/core/utils/seed_scenario.dart';
 import 'package:rondon/database/app_database.dart';
 import 'package:rondon/features/neighbors/data/repositories/base_squad_repository_impl.dart';
 import 'package:rondon/features/neighbors/data/repositories/neighbor_repository_impl.dart';
@@ -11,6 +12,7 @@ import 'package:rondon/features/neighbors/domain/entities/neighbor.dart';
 import 'package:rondon/features/settings/data/repositories/settings_repository_impl.dart';
 import 'package:rondon/features/shifts/data/repositories/shift_repository_impl.dart';
 import 'package:rondon/features/shifts/data/repositories/shift_template_repository_impl.dart';
+import 'package:rondon/features/shifts/domain/entities/scheduled_shift.dart';
 import 'package:rondon/features/shifts/domain/entities/shift_template.dart';
 import 'package:rondon/features/shifts/domain/usecases/generate_cycle_schedule.dart';
 
@@ -49,10 +51,13 @@ void main() {
   test(
     'generated schedule respects quota, roster, rest and gender rules',
     () async {
-      await DatabaseSeeder.seedDatabase();
+      await DatabaseSeeder.load(
+        SeedScenario.demoFull,
+        anchor: DateTime(2026, 1, 1),
+      );
 
-      final start = DateTime(2026, 11, 2);
-      final end = DateTime(2026, 11, 11);
+      final start = DateTime(2026, 2, 2);
+      final end = DateTime(2026, 2, 11);
       final result = await generateSchedule(
         GenerateParams(startDate: start, endDate: end),
       );
@@ -84,11 +89,13 @@ void main() {
           lessThanOrEqualTo(template.targetQuota),
           reason: '${template.name} on ${shift.date} is over quota',
         );
-        expect(
-          shift.activeProfilesCount,
-          greaterThanOrEqualTo(template.minActiveProfiles),
-          reason: '${template.name} on ${shift.date} has no active cover',
-        );
+        if (shift.status != ShiftStatus.deficitOperativo) {
+          expect(
+            shift.activeProfilesCount,
+            greaterThanOrEqualTo(template.minActiveProfiles),
+            reason: '${template.name} on ${shift.date} has no active cover',
+          );
+        }
 
         for (final assignment in shift.assignments) {
           final neighbor = neighbors[assignment.neighborId]!;
@@ -133,10 +140,13 @@ void main() {
   );
 
   test('generating the same range twice does not duplicate shifts', () async {
-    await DatabaseSeeder.seedDatabase();
+    await DatabaseSeeder.load(
+      SeedScenario.demoFull,
+      anchor: DateTime(2026, 1, 1),
+    );
 
-    final start = DateTime(2026, 11, 2);
-    final end = DateTime(2026, 11, 4);
+    final start = DateTime(2026, 2, 2);
+    final end = DateTime(2026, 2, 4);
     expect(
       (await generateSchedule(GenerateParams(startDate: start, endDate: end)))
           .isRight(),

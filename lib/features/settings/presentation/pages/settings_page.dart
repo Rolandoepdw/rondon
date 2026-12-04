@@ -5,6 +5,7 @@ import 'package:rondon/core/theme/app_colors.dart';
 import 'package:rondon/core/theme/app_sizes.dart';
 import 'package:rondon/core/theme/theme_context_ext.dart';
 import 'package:rondon/core/utils/database_seeder.dart';
+import 'package:rondon/core/utils/seed_scenario.dart';
 import 'package:rondon/core/widgets/app_button.dart';
 import 'package:rondon/core/widgets/app_card.dart';
 import 'package:rondon/core/widgets/app_page_header.dart';
@@ -132,15 +133,10 @@ class _SettingsPageState extends State<SettingsPage> {
                   children: [
                     _SettingRow(
                       icon: Icons.dataset_outlined,
-                      title: 'Cargar barrio de ejemplo',
-                      value: '60 vecinos',
-                      subtitle: 'Borra los datos actuales y crea 60 vecinos, 10 cuadrillas y 3 plantillas.',
-                      onTap: () => _confirmAction(
-                        context,
-                        'Cargar barrio de ejemplo',
-                        'Se borrarán los datos actuales y se crearán 60 vecinos, 10 cuadrillas y 3 plantillas.',
-                        () => DatabaseSeeder.seedDatabase(),
-                      ),
+                      title: 'Cargar escenario de prueba',
+                      value: 'Demo',
+                      subtitle: 'Datos deterministas para probar turnos, déficit, género, auditoría e intercambios.',
+                      onTap: () => _showScenarioPicker(context),
                     ),
                     const Divider(),
                     _SettingRow(
@@ -278,6 +274,70 @@ class _SettingsPageState extends State<SettingsPage> {
         setState(() => _eveningTime = newTime);
       }
     });
+  }
+
+  void _showScenarioPicker(BuildContext sheetContext) {
+    sheetContext.showThemedBottomSheet(
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSizes.lg,
+            AppSizes.md,
+            AppSizes.lg,
+            AppSizes.lg,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Escenarios de prueba', style: context.textTheme.titleLarge),
+              const SizedBox(height: AppSizes.xs),
+              Text(
+                'Reemplaza los datos actuales por un escenario determinista. '
+                'Úsalo para demos y pruebas manuales.',
+                style: context.textTheme.bodySmall,
+              ),
+              const SizedBox(height: AppSizes.md),
+              SizedBox(
+                height: MediaQuery.sizeOf(sheetContext).height * 0.55,
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: SeedScenario.values.length,
+                  separatorBuilder: (_, _) => const Divider(),
+                  itemBuilder: (context, index) {
+                    final scenario = SeedScenario.values[index];
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        scenario == SeedScenario.empty
+                            ? Icons.delete_sweep_outlined
+                            : Icons.dataset_outlined,
+                        color: scenario == SeedScenario.empty
+                            ? AppColors.error
+                            : AppColors.primary,
+                      ),
+                      title: Text(scenario.label),
+                      subtitle: Text(scenario.description),
+                      trailing: const Icon(Icons.chevron_right, size: 18),
+                      onTap: () {
+                        Navigator.pop(sheetContext);
+                        _confirmAction(
+                          context,
+                          'Cargar ${scenario.label}',
+                          'Se borrarán los datos actuales y se cargará el escenario "${scenario.label}".',
+                          () => DatabaseSeeder.load(scenario),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _confirmAction(

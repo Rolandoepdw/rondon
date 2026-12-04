@@ -44,7 +44,7 @@ class SchedulePlanner {
     for (
       var date = _dateOnly(startDate);
       !date.isAfter(_dateOnly(endDate));
-      date = date.add(const Duration(days: 1))
+      date = DateTime(date.year, date.month, date.day + 1)
     ) {
       for (final template in templates) {
         if (existingShiftKeys.contains(_shiftKey(date, template.id))) continue;

@@ -1,0 +1,129 @@
+# 06 — Test Matrix and Tooling
+
+## Commands
+
+```bash
+flutter analyze
+flutter test
+flutter test --no-pub test/integration/schedule_invariants_integration_test.dart
+```
+
+`dart_test.yaml` sets `concurrency: 1` because integration tests share the local
+SQLite file.
+
+## Implemented in the manual-planning iteration
+
+| Test ID | File | Covers |
+| :--- | :--- | :--- |
+| `T-SWAP-01..06` | `test/integration/assignment_change_integration_test.dart` | clean swap, rest override, same-day hard block, audited block, inactive, move, remove, substitute block |
+| `T-EDIT-01..08` | `test/integration/assignment_change_integration_test.dart` | add, move, remove, full target, inactive |
+| `T-LOG-01..03` | `test/integration/assignment_change_integration_test.dart` | change-log row, reason, violations, no ledger movement |
+| `T-SEED-02..08` | `test/integration/database_seeder_integration_test.dart` | deterministic `demoFull`, edge scenarios, empty reset |
+| `T-UI-01` | `test/widget/shift_editor_flow_test.dart` | editor opens, actions visible, swap picker reachable, no overflow |
+| `T-SUPPORT-01` | `test/support/*` | DB harness, fixtures, result helpers, scenario loader |
+
+Current suite: **39 tests**, `flutter analyze` clean.
+
+## Test layers
+
+| Layer | What it proves | Location |
+| :--- | :--- | :--- |
+| Pure rules | Planning/rest/gender/coverage decisions without DB. | `test/features/shifts/domain/` |
+| Use cases | Repository orchestration contracts. | `test/features/shifts/domain/usecases/` |
+| Repositories + SQLite | Transactions, triggers, constraints, migrations. | `test/integration/` |
+| UI | Actions are reachable and produce no exceptions/overflow. | `test/widget/` (target) |
+
+## Existing tests
+
+| Test ID | File | Covers |
+| :--- | :--- | :--- |
+| `T-PLAN-01` | `test/features/shifts/domain/usecases/generate_cycle_schedule_test.dart` | generation, rest, fair-share, security, same-day, squad rotation |
+| `T-PLAN-02` | `test/integration/schedule_invariants_integration_test.dart` | quota, roster, rest, gender, idempotent regeneration |
+| `T-SUB-01` | `test/integration/substitution_and_audit_integration_test.dart` | substitution, rest rejection, deficit, idempotent audit |
+| `T-AUD-01` | `test/integration/shift_lifecycle_flow_integration_test.dart` | audit absence and ledger |
+| `T-CAT-01` | `test/integration/catalog_management_integration_test.dart` | squad membership edits, inactive templates |
+| `T-DB-01` | `test/integration/neighbor_ledger_flow_integration_test.dart` | trigger balance and delete restriction |
+| `T-SEED-01` | `test/integration/database_seeder_integration_test.dart` | seed counts |
+| `T-MSG-01` | `test/features/messaging/domain/usecases/build_reminder_message_test.dart` | WhatsApp copy |
+
+## New tests required
+
+### Swap
+
+| ID | Case | Expected |
+| :--- | :--- | :--- |
+| `T-SWAP-01` | Swap two titulares on different dates, both remain eligible. | Assignments exchanged; no ledger change; log `SWAP`. |
+| `T-SWAP-02` | Swap that puts one neighbor inside rest window. | Soft violation returned; apply rejected without override. |
+| `T-SWAP-03` | Same swap with override + reason. | Applied; violations persisted in log; reason recorded. |
+| `T-SWAP-04` | Swap into a `FEMALE_ONLY` shift with a man. | Soft violation; override path works; default rejected. |
+| `T-SWAP-05` | Swap involving an audited shift. | Hard rejection. |
+| `T-SWAP-06` | Swap involving a substitute. | Hard rejection (`R-HARD-08`). |
+
+### Add / move / remove
+
+| ID | Case | Expected |
+| :--- | :--- | :--- |
+| `T-EDIT-01` | Add eligible neighbor to empty slot. | Assignment inserted; status recalculated; log `ADD`. |
+| `T-EDIT-02` | Add inactive neighbor. | Hard rejection. |
+| `T-EDIT-03` | Add neighbor already in same shift. | Hard rejection. |
+| `T-EDIT-04` | Add neighbor already in another shift same date. | Hard rejection. |
+| `T-EDIT-05` | Move assignment to empty slot on another date. | Source removed, target added, no ledger, log `MOVE`. |
+| `T-EDIT-06` | Move to a full shift. | Hard rejection for move; soft for over-quota add. |
+| `T-EDIT-07` | Remove assignment under quota. | Removed; deficit status; log `REMOVE`; no ledger. |
+| `T-EDIT-08` | Remove from audited shift. | Hard rejection. |
+
+### Override / log
+
+| ID | Case | Expected |
+| :--- | :--- | :--- |
+| `T-OVR-01` | Soft violation without override. | `Left` with violations. |
+| `T-OVR-02` | Soft violation with empty reason. | `Left`; reason required. |
+| `T-OVR-03` | Hard violation with override. | Still `Left`. |
+| `T-LOG-01` | Successful swap writes one log row with source/target. | Row present. |
+| `T-LOG-02` | Log stores violations JSON and reason. | Parsable content. |
+| `T-LOG-03` | Failed change writes no log and no partial rows. | Counts unchanged. |
+
+### Seed / scenarios
+
+| ID | Case | Expected |
+| :--- | :--- | :--- |
+| `T-SEED-02` | `demoFull` counts and fixture IDs. | Deterministic. |
+| `T-SEED-03` | `demoFull` has audited, pending, deficit, substitute and rest-edge cases. | Assertions per case. |
+| `T-SEED-04` | `edgeGender` has women-only/men-only cases and effective support. | Assertions. |
+| `T-SEED-05` | `edgeDeficit` has under-quota and no-active cases. | Assertions. |
+| `T-SEED-06` | `edgeAudit` has ledger-impacted shifts. | Balances match. |
+| `T-SEED-07` | `empty` has zero operational rows. | Counts zero. |
+| `T-SEED-08` | Loading a scenario twice is deterministic/idempotent. | Same IDs/counts. |
+
+### UI flows
+
+| ID | Case | Expected |
+| :--- | :--- | :--- |
+| `T-UI-01` | Open “Ajustar turno” from Today. | Sheet renders; no exception. |
+| `T-UI-02` | Swap flow preview with soft warning. | Warning visible; reason field required. |
+| `T-UI-03` | Swap flow hard violation. | Apply disabled. |
+| `T-UI-04` | Add/remove actions update the shift. | Counts change; no overflow. |
+| `T-UI-05` | Calendar future shift opens adjust editor. | Editor reachable. |
+| `T-UI-06` | 320 px width. | No overflow errors. |
+
+## Shared test harness (target)
+
+Create `test/support/`:
+
+- `db_harness.dart`: reset/close DB, `databaseFactoryFfi`, path helpers.
+- `fixtures.dart`: deterministic template/neighbor/squad/shift builders.
+- `scenario_loader.dart`: call the seed scenario without UI.
+- `result.dart`: `unwrapRight`, `expectLeft<T>`.
+- `ledger_assertions.dart`: balance/history assertions.
+- `pump_app.dart`: widget-test wrapper with DI, theme and viewport.
+
+Rule: integration tests should not contain 40 lines of setup each. Use the
+harness.
+
+## Definition of done for tests
+
+- Every `T-SWAP-*`, `T-EDIT-*`, `T-OVR-*`, `T-LOG-*` has an automated test.
+- Seed scenarios are deterministic and asserted.
+- `flutter analyze` clean.
+- Full suite green, including the existing 39 tests.
+- Manual Windows run of the swap flow succeeds.
