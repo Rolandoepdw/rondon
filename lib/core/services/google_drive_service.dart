@@ -58,7 +58,7 @@ class GoogleDriveService {
             launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
           );
         },
-      );
+      ).timeout(const Duration(minutes: 5));
       if (credentials.refreshToken == null) {
         throw const ValidationFailure(
           'Google no devolvió un token de larga duración. Vuelve a conectar '
