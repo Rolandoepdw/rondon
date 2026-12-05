@@ -1,7 +1,10 @@
 import 'package:dartz/dartz.dart';
+import 'package:sqflite/sqflite.dart';
 import 'package:rondon/core/error/failures.dart';
 import 'package:rondon/core/utils/app_logger.dart';
 import 'package:rondon/database/app_database.dart';
+import 'package:rondon/features/shifts/data/repositories/change_log_writer.dart';
+import 'package:rondon/features/shifts/domain/entities/schedule_change_log_entry.dart';
 import 'package:rondon/features/shifts/domain/entities/schedule_exception.dart';
 import 'package:rondon/features/shifts/domain/repositories/schedule_exception_repository.dart';
 
@@ -39,34 +42,90 @@ class ScheduleExceptionRepositoryImpl implements IScheduleExceptionRepository {
   ) async {
     try {
       final db = await appDatabase.database;
-      final date = _dateString(exception.date);
-      final duplicate = await db.query(
-        'schedule_exceptions',
-        where: exception.shiftTemplateId == null
-            ? 'date = ? AND shift_template_id IS NULL'
-            : 'date = ? AND shift_template_id = ?',
-        whereArgs: exception.shiftTemplateId == null
-            ? [date]
-            : [date, exception.shiftTemplateId],
-        limit: 1,
-      );
-      if (duplicate.isNotEmpty) {
-        return const Left(
-          ValidationFailure('Esa excepción ya existe para la fecha indicada.'),
-        );
-      }
-      AppLogger.create(
-        'EXCEPTIONS',
-        'Adding exception for $date '
-            '(template: ${exception.shiftTemplateId ?? 'all'})',
-      );
-      await db.insert('schedule_exceptions', {
-        'id': exception.id,
-        'date': date,
-        'shift_template_id': exception.shiftTemplateId,
-        'reason': exception.reason,
+      return await db.transaction<Either<Failure, void>>((txn) async {
+        final duplicate = await _findDuplicate(txn, exception);
+        if (duplicate) {
+          return const Left(
+            ValidationFailure(
+              'Esa excepción ya existe para la fecha indicada.',
+            ),
+          );
+        }
+        await txn.insert('schedule_exceptions', _exceptionMap(exception));
+        return const Right(null);
       });
-      return const Right(null);
+    } catch (e) {
+      return Left(DatabaseFailure(e.toString()));
+    }
+  }
+
+  @override
+  Future<Either<Failure, ScheduleExceptionPreview>> previewCleanup({
+    required DateTime date,
+    String? shiftTemplateId,
+  }) async {
+    try {
+      final db = await appDatabase.database;
+      return Right(
+        await _preview(db, date: date, shiftTemplateId: shiftTemplateId),
+      );
+    } catch (e) {
+      return Left(DatabaseFailure(e.toString()));
+    }
+  }
+
+  @override
+  Future<Either<Failure, int>> createExceptionWithCleanup(
+    ScheduleExceptionEntity exception,
+  ) async {
+    try {
+      final db = await appDatabase.database;
+      return await db.transaction<Either<Failure, int>>((txn) async {
+        if (await _findDuplicate(txn, exception)) {
+          return const Left(
+            ValidationFailure(
+              'Esa excepción ya existe para la fecha indicada.',
+            ),
+          );
+        }
+
+        final preview = await _preview(
+          txn,
+          date: exception.date,
+          shiftTemplateId: exception.shiftTemplateId,
+        );
+        if (!preview.canApply) {
+          return Left(
+            ValidationFailure(
+              preview.blockedReason ??
+                  'Hay turnos que no se pueden eliminar para esta excepción.',
+            ),
+          );
+        }
+
+        for (final shiftId in preview.safeShiftIds) {
+          await writeChangeLog(
+            txn,
+            action: ChangeLogAction.deleteShift,
+            shiftId: shiftId,
+            reason:
+                'Excepción de calendario: '
+                '${exception.reason?.trim().isNotEmpty == true ? exception.reason!.trim() : 'sin ronda'}',
+          );
+          await txn.delete(
+            'scheduled_shifts',
+            where: 'id = ?',
+            whereArgs: [shiftId],
+          );
+        }
+        await txn.insert('schedule_exceptions', _exceptionMap(exception));
+
+        AppLogger.create(
+          'EXCEPTIONS',
+          'Exception ${exception.id} removed ${preview.safeCount} shifts',
+        );
+        return Right(preview.safeCount);
+      });
     } catch (e) {
       return Left(DatabaseFailure(e.toString()));
     }
@@ -82,6 +141,81 @@ class ScheduleExceptionRepositoryImpl implements IScheduleExceptionRepository {
     } catch (e) {
       return Left(DatabaseFailure(e.toString()));
     }
+  }
+
+  Map<String, Object?> _exceptionMap(ScheduleExceptionEntity exception) {
+    return {
+      'id': exception.id,
+      'date': _dateString(exception.date),
+      'shift_template_id': exception.shiftTemplateId,
+      'reason': exception.reason,
+    };
+  }
+
+  Future<bool> _findDuplicate(
+    DatabaseExecutor db,
+    ScheduleExceptionEntity exception,
+  ) async {
+    final rows = await db.query(
+      'schedule_exceptions',
+      where: exception.shiftTemplateId == null
+          ? 'date = ? AND shift_template_id IS NULL'
+          : 'date = ? AND shift_template_id = ?',
+      whereArgs: exception.shiftTemplateId == null
+          ? [_dateString(exception.date)]
+          : [_dateString(exception.date), exception.shiftTemplateId],
+      limit: 1,
+    );
+    return rows.isNotEmpty;
+  }
+
+  Future<ScheduleExceptionPreview> _preview(
+    DatabaseExecutor db, {
+    required DateTime date,
+    String? shiftTemplateId,
+  }) async {
+    final where = StringBuffer('s.date = ?');
+    final args = <Object?>[_dateString(date)];
+    if (shiftTemplateId != null) {
+      where.write(' AND s.shift_template_id = ?');
+      args.add(shiftTemplateId);
+    }
+
+    final rows = await db.rawQuery('''
+      SELECT s.id, s.status,
+             (SELECT COUNT(*) FROM balance_ledger_records l
+               WHERE l.scheduled_shift_id = s.id) AS ledger_count,
+             (SELECT COUNT(*) FROM shift_assignments a
+               WHERE a.scheduled_shift_id = s.id
+                 AND a.attendance_status != 'PENDIENTE') AS decided_count
+      FROM scheduled_shifts s
+      WHERE $where
+    ''', args);
+
+    final safe = <String>[];
+    final blocked = <String>[];
+    for (final row in rows) {
+      final isSafe =
+          row['status'] != 'AUDITADO' &&
+          (row['ledger_count'] as int) == 0 &&
+          (row['decided_count'] as int) == 0;
+      if (isSafe) {
+        safe.add(row['id'] as String);
+      } else {
+        blocked.add(row['id'] as String);
+      }
+    }
+
+    return ScheduleExceptionPreview(
+      safeShiftIds: safe,
+      blockedCount: blocked.length,
+      blockedReason: blocked.isEmpty
+          ? null
+          : 'No se puede marcar esta fecha como “sin ronda”: hay '
+                '${blocked.length} turno(s) auditado(s), con asistencia '
+                'registrada o con movimientos de puntos. Elimínalos o '
+                'corrígelos primero.',
+    );
   }
 
   String _dateString(DateTime date) =>

@@ -105,18 +105,29 @@ class _NeighborDetailPageState extends State<NeighborDetailPage> {
     );
   }
 
-  void _showActiveConfirmation(BuildContext context, NeighborEntity neighbor) {
+  Future<void> _showActiveConfirmation(
+    BuildContext context,
+    NeighborEntity neighbor,
+  ) async {
     final deactivating = neighbor.isActive;
+    final futureCount = deactivating
+        ? await context.read<NeighborsCubit>().countFutureAssignments(
+            neighbor.id,
+          )
+        : 0;
+    if (!context.mounted) return;
+
+    final message = deactivating
+        ? '¿Dar de baja a ${neighbor.fullName}? '
+              '${futureCount == 0 ? 'No tiene turnos futuros asignados. ' : 'Se retirará de $futureCount turno(s) futuro(s) pendiente(s). '}'
+              'Su historial, saldo y auditorías se conservan. '
+              'Puedes reactivarlo cuando quieras.'
+        : '¿Reactivar a ${neighbor.fullName}? Volverá a entrar en los '
+              'repartos de guardia.';
+
     context.showThemedDialog(
       title: Text(deactivating ? 'Dar de baja' : 'Reactivar vecino'),
-      content: Text(
-        deactivating
-            ? '¿Dar de baja a ${neighbor.fullName}? Dejará de recibir turnos, '
-                  'pero su historial, su saldo y sus auditorías se conservan. '
-                  'Puedes reactivarlo cuando quieras.'
-            : '¿Reactivar a ${neighbor.fullName}? Volverá a entrar en los '
-                  'repartos de guardia.',
-      ),
+      content: Text(message),
       actions: [
         AppButton.tertiary(
           label: 'CANCELAR',

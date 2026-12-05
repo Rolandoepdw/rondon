@@ -8,7 +8,8 @@ enum ChangeLogAction {
   move('MOVE', 'Movimiento'),
   swap('SWAP', 'Intercambio'),
   replace('REPLACE', 'Sustitución'),
-  reopenAudit('REOPEN_AUDIT', 'Reapertura de auditoría');
+  reopenAudit('REOPEN_AUDIT', 'Reapertura de auditoría'),
+  deleteShift('DELETE_SHIFT', 'Turno eliminado');
 
   final String value;
   final String displayName;

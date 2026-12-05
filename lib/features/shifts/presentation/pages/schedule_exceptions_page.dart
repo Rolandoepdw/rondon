@@ -250,20 +250,69 @@ class _ScheduleExceptionsPageState extends State<ScheduleExceptionsPage> {
     final reason = reasonController.text.trim();
     reasonController.dispose();
 
-    final result = await _repo.addException(
-      ScheduleExceptionEntity(
-        id: const Uuid().v4(),
-        date: selectedDate,
-        shiftTemplateId: templateId == _allTemplates ? null : templateId,
-        reason: reason.isEmpty ? null : reason,
-        createdAt: DateTime.now(),
-      ),
+    final exception = ScheduleExceptionEntity(
+      id: const Uuid().v4(),
+      date: selectedDate,
+      shiftTemplateId: templateId == _allTemplates ? null : templateId,
+      reason: reason.isEmpty ? null : reason,
+      createdAt: DateTime.now(),
+    );
+
+    final previewResult = await _repo.previewCleanup(
+      date: exception.date,
+      shiftTemplateId: exception.shiftTemplateId,
     );
     if (!mounted) return;
-    result.fold((failure) => _showMessage(failure.message, isError: true), (_) {
-      _showMessage('Excepción guardada.');
+    final preview = previewResult.fold<ScheduleExceptionPreview?>((failure) {
+      _showMessage(failure.message, isError: true);
+      return null;
+    }, (preview) => preview);
+    if (preview == null) return;
+    if (!preview.canApply) {
+      _showMessage(preview.blockedReason!, isError: true);
+      return;
+    }
+    if (preview.safeCount > 0) {
+      final confirmed = await _confirmCleanup(preview.safeCount);
+      if (confirmed != true || !mounted) return;
+    }
+
+    final result = await _repo.createExceptionWithCleanup(exception);
+    if (!mounted) return;
+    result.fold((failure) => _showMessage(failure.message, isError: true), (
+      removed,
+    ) {
+      _showMessage(
+        removed == 0
+            ? 'Excepción guardada.'
+            : 'Excepción guardada. Se eliminaron $removed turno(s).',
+      );
       _load();
     });
+  }
+
+  Future<bool?> _confirmCleanup(int count) {
+    return showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Eliminar turnos de esa fecha'),
+        content: Text(
+          'Se eliminarán $count turno(s) planificado(s) para que la fecha '
+          'quede realmente sin ronda. No se tocarán auditorías ni movimientos '
+          'de puntos.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Eliminar y guardar'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _confirmDelete(ScheduleExceptionEntity exception) {

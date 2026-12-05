@@ -584,7 +584,10 @@ class _ShiftEditorViewState extends State<_ShiftEditorView> {
           label: 'Eliminar',
           onPressed: () {
             Navigator.pop(context);
-            context.read<ShiftEditorCubit>().deleteShift(widget.shift.id);
+            context.read<ShiftEditorCubit>().deleteShift(
+              widget.shift.id,
+              reason: 'Eliminación manual desde el editor',
+            );
           },
         ),
       ],

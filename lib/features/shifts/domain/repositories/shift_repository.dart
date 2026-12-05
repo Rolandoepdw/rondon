@@ -67,7 +67,7 @@ abstract class IShiftRepository {
 
   /// Removes a planned shift. Audited shifts and shifts with ledger history are
   /// protected so accounting history is never silently destroyed.
-  Future<Either<Failure, void>> deleteShift(String shiftId);
+  Future<Either<Failure, void>> deleteShift(String shiftId, {String? reason});
 
   /// Append-only planning history, newest first, with optional filters.
   Future<Either<Failure, List<ScheduleChangeLogEntry>>> getChangeLog({

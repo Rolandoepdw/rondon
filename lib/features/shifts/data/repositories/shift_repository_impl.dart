@@ -13,6 +13,8 @@ import 'package:rondon/features/shifts/domain/entities/scheduled_shift.dart';
 import 'package:rondon/features/shifts/domain/entities/schedule_change_log_entry.dart';
 import 'package:rondon/features/shifts/domain/entities/shift_template.dart';
 import 'package:rondon/features/shifts/domain/repositories/shift_repository.dart';
+import 'package:rondon/features/shifts/data/repositories/change_log_writer.dart';
+import 'package:rondon/features/shifts/data/repositories/shift_coverage.dart';
 
 class ShiftRepositoryImpl implements IShiftRepository {
   final AppDatabase appDatabase;
@@ -310,17 +312,15 @@ class ShiftRepositoryImpl implements IShiftRepository {
           await txn.insert('shift_assignments', newAssignment.toMap());
         }
 
-        await txn.insert('schedule_change_log', {
-          'id': const Uuid().v4(),
-          'action': 'REPLACE',
-          'shift_id': shiftId,
-          'neighbor_id': originalNeighborId,
-          'target_neighbor_id': substituteNeighborId,
-          'reason': null,
-          'violations': null,
-        });
+        await writeChangeLog(
+          txn,
+          action: ChangeLogAction.replace,
+          shiftId: shiftId,
+          neighborId: originalNeighborId,
+          targetNeighborId: substituteNeighborId,
+        );
 
-        final status = await _coverageStatus(txn, shiftId);
+        final status = await calculateCoverageStatus(txn, shiftId);
         await txn.update(
           'scheduled_shifts',
           {'status': status},
@@ -511,45 +511,6 @@ class ShiftRepositoryImpl implements IShiftRepository {
     );
   }
 
-  Future<String> _coverageStatus(DatabaseExecutor db, String shiftId) async {
-    final shiftRows = await db.rawQuery(
-      '''
-      SELECT COALESCE(s.target_quota, t.target_quota) AS target_quota,
-             COALESCE(s.min_active_profiles, t.min_active_profiles)
-               AS min_active_profiles
-      FROM scheduled_shifts s
-      JOIN shift_templates t ON s.shift_template_id = t.id
-      WHERE s.id = ?
-    ''',
-      [shiftId],
-    );
-    if (shiftRows.isEmpty) return ShiftStatus.deficitOperativo.value;
-
-    final assignments = await db.query(
-      'shift_assignments',
-      columns: ['attendance_status', 'effective_operational_profile'],
-      where: 'scheduled_shift_id = ?',
-      whereArgs: [shiftId],
-    );
-    final effective = assignments
-        .where((a) => a['attendance_status'] != AttendanceStatus.falta.value)
-        .toList();
-    final activeCount = effective
-        .where(
-          (a) =>
-              a['effective_operational_profile'] ==
-              OperationalProfile.active.value,
-        )
-        .length;
-    final quota = shiftRows.first['target_quota'] as int;
-    final minActive = shiftRows.first['min_active_profiles'] as int;
-
-    final isCovered = effective.length >= quota && activeCount >= minActive;
-    return isCovered
-        ? ShiftStatus.replanificado.value
-        : ShiftStatus.deficitOperativo.value;
-  }
-
   @override
   Future<Either<Failure, DateTime?>> getLastAssignedShiftDate(
     String neighborId,
@@ -735,7 +696,7 @@ class ShiftRepositoryImpl implements IShiftRepository {
           );
         }
 
-        final status = await _coverageStatus(txn, shiftId);
+        final status = await calculateCoverageStatus(txn, shiftId);
         await txn.update(
           'scheduled_shifts',
           {'status': status},
@@ -743,16 +704,12 @@ class ShiftRepositoryImpl implements IShiftRepository {
           whereArgs: [shiftId],
         );
 
-        await txn.insert('schedule_change_log', {
-          'id': const Uuid().v4(),
-          'action': ChangeLogAction.reopenAudit.value,
-          'shift_id': shiftId,
-          'neighbor_id': null,
-          'target_shift_id': null,
-          'target_neighbor_id': null,
-          'reason': cleanReason,
-          'violations': null,
-        });
+        await writeChangeLog(
+          txn,
+          action: ChangeLogAction.reopenAudit,
+          shiftId: shiftId,
+          reason: cleanReason,
+        );
         return const Right(null);
       });
     } catch (e) {
@@ -761,7 +718,10 @@ class ShiftRepositoryImpl implements IShiftRepository {
   }
 
   @override
-  Future<Either<Failure, void>> deleteShift(String shiftId) async {
+  Future<Either<Failure, void>> deleteShift(
+    String shiftId, {
+    String? reason,
+  }) async {
     try {
       final db = await appDatabase.database;
       return await db.transaction<Either<Failure, void>>((txn) async {
@@ -794,6 +754,12 @@ class ShiftRepositoryImpl implements IShiftRepository {
         }
 
         AppLogger.delete('SHIFTS', 'Deleting shift $shiftId');
+        await writeChangeLog(
+          txn,
+          action: ChangeLogAction.deleteShift,
+          shiftId: shiftId,
+          reason: reason ?? 'Eliminación manual',
+        );
         await txn.delete(
           'scheduled_shifts',
           where: 'id = ?',
@@ -851,13 +817,18 @@ class ShiftRepositoryImpl implements IShiftRepository {
       }
 
       final rows = await db.rawQuery('''
-        SELECT l.*,
-               s.date AS shift_date,
-               COALESCE(s.template_name, t.name) AS shift_template_name,
+        SELECT l.id, l.action, l.shift_id, l.neighbor_id,
+               l.target_shift_id, l.target_neighbor_id, l.reason,
+               l.violations, l.created_at,
+               COALESCE(s.date, l.shift_date) AS shift_date,
+               COALESCE(
+                 s.template_name, t.name, l.shift_template_name
+               ) AS shift_template_name,
                n.full_name AS neighbor_name,
-               ts.date AS target_shift_date,
-               COALESCE(ts.template_name, tt.name)
-                 AS target_shift_template_name,
+               COALESCE(ts.date, l.target_shift_date) AS target_shift_date,
+               COALESCE(
+                 ts.template_name, tt.name, l.target_shift_template_name
+               ) AS target_shift_template_name,
                tn.full_name AS target_neighbor_name
         FROM schedule_change_log l
         LEFT JOIN scheduled_shifts s ON s.id = l.shift_id
@@ -1331,7 +1302,7 @@ class ShiftRepositoryImpl implements IShiftRepository {
     }
 
     for (final shiftId in affectedShiftIds) {
-      final status = await _coverageStatus(db, shiftId);
+      final status = await calculateCoverageStatus(db, shiftId);
       await db.update(
         'scheduled_shifts',
         {'status': status},
@@ -1340,20 +1311,20 @@ class ShiftRepositoryImpl implements IShiftRepository {
       );
     }
 
-    await db.insert('schedule_change_log', {
-      'id': const Uuid().v4(),
-      'action': request.type.name.toUpperCase(),
-      'shift_id': request.shiftId,
-      'neighbor_id': request.neighborId,
-      'target_shift_id': request.targetShiftId,
-      'target_neighbor_id': request.targetNeighborId,
-      'reason': request.reason?.trim().isEmpty ?? true
-          ? null
-          : request.reason!.trim(),
-      'violations': jsonEncode(
+    await writeChangeLog(
+      db,
+      action: ChangeLogAction.values.firstWhere(
+        (action) => action.value == request.type.name.toUpperCase(),
+      ),
+      shiftId: request.shiftId,
+      neighborId: request.neighborId,
+      targetShiftId: request.targetShiftId,
+      targetNeighborId: request.targetNeighborId,
+      reason: request.reason,
+      violations: jsonEncode(
         evaluation.violations.map((violation) => violation.toJson()).toList(),
       ),
-    });
+    );
   }
 
   Map<String, Object?> _newAssignmentMap({

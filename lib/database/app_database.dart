@@ -40,7 +40,7 @@ class AppDatabase {
 
       return await openDatabase(
         path,
-        version: 6,
+        version: 7,
         onCreate: _createDB,
         onUpgrade: _onUpgrade,
         onConfigure: _onConfigure,
@@ -185,6 +185,41 @@ class AppDatabase {
           AND CAST(value AS INTEGER) < 1
       ''');
     }
+
+    if (oldVersion < 7) {
+      AppLogger.update(
+        'DATABASE',
+        'Migrating schema to v7 (change log survives shift deletion)',
+      );
+      await _migrateChangeLogV7(db);
+    }
+  }
+
+  Future _migrateChangeLogV7(Database db) async {
+    await db.execute('DROP INDEX IF EXISTS idx_change_log_shift');
+    await db.execute('DROP INDEX IF EXISTS idx_change_log_created');
+    await db.execute(
+      'ALTER TABLE schedule_change_log RENAME TO schedule_change_log_v6',
+    );
+    await _createChangeLog(db);
+    await db.execute('''
+      INSERT INTO schedule_change_log (
+        id, action, shift_id, neighbor_id, target_shift_id,
+        target_neighbor_id, reason, violations, created_at,
+        shift_date, shift_template_id, shift_template_name,
+        target_shift_date, target_shift_template_id, target_shift_template_name
+      )
+      SELECT l.id, l.action, l.shift_id, l.neighbor_id, l.target_shift_id,
+             l.target_neighbor_id, l.reason, l.violations, l.created_at,
+             s.date, s.shift_template_id, COALESCE(s.template_name, t.name),
+             ts.date, ts.shift_template_id, COALESCE(ts.template_name, tt.name)
+      FROM schedule_change_log_v6 l
+      LEFT JOIN scheduled_shifts s ON s.id = l.shift_id
+      LEFT JOIN shift_templates t ON t.id = s.shift_template_id
+      LEFT JOIN scheduled_shifts ts ON ts.id = l.target_shift_id
+      LEFT JOIN shift_templates tt ON tt.id = ts.shift_template_id
+    ''');
+    await db.execute('DROP TABLE schedule_change_log_v6');
   }
 
   Future _migrateTemplateSnapshots(Database db) async {
@@ -435,15 +470,21 @@ class AppDatabase {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS schedule_change_log (
         id TEXT PRIMARY KEY,
-        action TEXT NOT NULL CHECK (action IN ('ADD', 'REMOVE', 'MOVE', 'SWAP', 'REPLACE', 'REOPEN_AUDIT')),
-        shift_id TEXT NOT NULL,
+        action TEXT NOT NULL CHECK (action IN ('ADD', 'REMOVE', 'MOVE', 'SWAP', 'REPLACE', 'REOPEN_AUDIT', 'DELETE_SHIFT')),
+        shift_id TEXT,
         neighbor_id TEXT,
         target_shift_id TEXT,
         target_neighbor_id TEXT,
         reason TEXT,
         violations TEXT,
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
-        FOREIGN KEY (shift_id) REFERENCES scheduled_shifts(id) ON DELETE CASCADE,
+        shift_date TEXT,
+        shift_template_id TEXT,
+        shift_template_name TEXT,
+        target_shift_date TEXT,
+        target_shift_template_id TEXT,
+        target_shift_template_name TEXT,
+        FOREIGN KEY (shift_id) REFERENCES scheduled_shifts(id) ON DELETE SET NULL,
         FOREIGN KEY (neighbor_id) REFERENCES neighbors(id) ON DELETE SET NULL,
         FOREIGN KEY (target_shift_id) REFERENCES scheduled_shifts(id) ON DELETE SET NULL,
         FOREIGN KEY (target_neighbor_id) REFERENCES neighbors(id) ON DELETE SET NULL

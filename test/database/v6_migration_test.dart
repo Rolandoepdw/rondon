@@ -105,6 +105,23 @@ void main() {
       final log = (await db.query('schedule_change_log')).single;
       expect(log['id'], 'log-1');
       expect(log['reason'], 'Motivo previo');
+      expect(log['shift_date'], '2026-11-10');
+      expect(log['shift_template_name'], 'Turno antiguo');
+
+      await db.insert('schedule_change_log', {
+        'id': 'log-delete',
+        'action': 'DELETE_SHIFT',
+        'shift_id': null,
+        'reason': 'Eliminación manual',
+        'shift_date': '2026-11-10',
+        'shift_template_name': 'Turno antiguo',
+      });
+      final deletedLog = await db.query(
+        'schedule_change_log',
+        where: 'id = ?',
+        whereArgs: ['log-delete'],
+      );
+      expect(deletedLog.single['shift_id'], isNull);
 
       final exceptions = await db.query('schedule_exceptions');
       expect(exceptions, isEmpty);

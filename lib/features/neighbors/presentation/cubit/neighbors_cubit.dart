@@ -83,6 +83,11 @@ class NeighborsCubit extends Cubit<NeighborsState> {
     );
   }
 
+  Future<int> countFutureAssignments(String id) async {
+    final result = await repository.countFutureAssignments(id);
+    return result.getOrElse(() => 0);
+  }
+
   Future<void> setActive(String id, bool isActive) async {
     emit(state.copyWith(isLoading: true, errorMessage: null));
     final result = await repository.setNeighborActive(id, isActive);

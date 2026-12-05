@@ -418,6 +418,8 @@ class _ChangeLogCard extends StatelessWidget {
             '${entry.targetNeighborName == null ? '' : ' por ${entry.targetNeighborName}'}';
       case ChangeLogAction.reopenAudit:
         return 'Se reabrió una auditoría';
+      case ChangeLogAction.deleteShift:
+        return 'Se eliminó un turno';
     }
   }
 
@@ -451,6 +453,8 @@ class _ChangeLogCard extends StatelessWidget {
         return AppBadgeType.info;
       case ChangeLogAction.reopenAudit:
         return AppBadgeType.info;
+      case ChangeLogAction.deleteShift:
+        return AppBadgeType.error;
     }
   }
 }

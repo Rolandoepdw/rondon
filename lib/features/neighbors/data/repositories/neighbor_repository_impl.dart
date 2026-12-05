@@ -6,11 +6,16 @@ import 'package:rondon/database/app_database.dart';
 import 'package:rondon/features/neighbors/domain/entities/neighbor.dart';
 import 'package:rondon/features/neighbors/domain/entities/balance_ledger_record.dart';
 import 'package:rondon/features/neighbors/domain/repositories/neighbor_repository.dart';
+import 'package:rondon/features/shifts/data/repositories/change_log_writer.dart';
+import 'package:rondon/features/shifts/data/repositories/shift_coverage.dart';
+import 'package:rondon/features/shifts/domain/entities/schedule_change_log_entry.dart';
 
 class NeighborRepositoryImpl implements INeighborRepository {
   final AppDatabase appDatabase;
+  final DateTime Function() now;
 
-  NeighborRepositoryImpl({required this.appDatabase});
+  NeighborRepositoryImpl({required this.appDatabase, DateTime Function()? now})
+    : now = now ?? DateTime.now;
 
   @override
   Future<Either<Failure, List<NeighborEntity>>> getAllNeighbors({
@@ -94,14 +99,82 @@ class NeighborRepositoryImpl implements INeighborRepository {
   ) async {
     try {
       final db = await appDatabase.database;
-      AppLogger.update('NEIGHBORS', 'Setting neighbor $id active=$isActive');
-      await db.update(
-        'neighbors',
-        {'is_active': isActive ? 1 : 0},
-        where: 'id = ?',
-        whereArgs: [id],
+      return await db.transaction<Either<Failure, void>>((txn) async {
+        if (!isActive) {
+          final rows = await txn.rawQuery(
+            '''
+            SELECT s.id AS shift_id, a.attendance_status
+            FROM scheduled_shifts s
+            JOIN shift_assignments a ON a.scheduled_shift_id = s.id
+            WHERE a.neighbor_id = ? AND s.date >= ?
+            ORDER BY s.date ASC
+          ''',
+            [id, _dateString(now())],
+          );
+          final decided = rows.where(
+            (row) => row['attendance_status'] != 'PENDIENTE',
+          );
+          if (decided.isNotEmpty) {
+            return const Left(
+              ValidationFailure(
+                'El vecino tiene asistencia registrada en un turno futuro. '
+                'Regulariza ese turno antes de darle de baja.',
+              ),
+            );
+          }
+
+          for (final row in rows) {
+            final shiftId = row['shift_id'] as String;
+            await writeChangeLog(
+              txn,
+              action: ChangeLogAction.remove,
+              shiftId: shiftId,
+              neighborId: id,
+              reason: 'Baja del vecino',
+            );
+            await txn.delete(
+              'shift_assignments',
+              where: 'scheduled_shift_id = ? AND neighbor_id = ?',
+              whereArgs: [shiftId, id],
+            );
+            final status = await calculateCoverageStatus(txn, shiftId);
+            await txn.update(
+              'scheduled_shifts',
+              {'status': status},
+              where: 'id = ?',
+              whereArgs: [shiftId],
+            );
+          }
+        }
+
+        AppLogger.update('NEIGHBORS', 'Setting neighbor $id active=$isActive');
+        await txn.update(
+          'neighbors',
+          {'is_active': isActive ? 1 : 0},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+        return const Right(null);
+      });
+    } catch (e) {
+      return Left(DatabaseFailure(e.toString()));
+    }
+  }
+
+  @override
+  Future<Either<Failure, int>> countFutureAssignments(String neighborId) async {
+    try {
+      final db = await appDatabase.database;
+      final rows = await db.rawQuery(
+        '''
+        SELECT COUNT(*) AS total
+        FROM scheduled_shifts s
+        JOIN shift_assignments a ON a.scheduled_shift_id = s.id
+        WHERE a.neighbor_id = ? AND s.date >= ?
+      ''',
+        [neighborId, _dateString(now())],
       );
-      return const Right(null);
+      return Right(rows.first['total'] as int);
     } catch (e) {
       return Left(DatabaseFailure(e.toString()));
     }
@@ -189,4 +262,9 @@ class NeighborRepositoryImpl implements INeighborRepository {
     final withZone = normalized.endsWith('Z') ? normalized : '${normalized}Z';
     return DateTime.parse(withZone).toLocal();
   }
+
+  String _dateString(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-'
+      '${date.month.toString().padLeft(2, '0')}-'
+      '${date.day.toString().padLeft(2, '0')}';
 }

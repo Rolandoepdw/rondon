@@ -172,7 +172,7 @@ class ShiftEditorCubit extends Cubit<ShiftEditorState> {
     );
   }
 
-  Future<void> deleteShift(String shiftId) async {
+  Future<void> deleteShift(String shiftId, {String? reason}) async {
     _safeEmit(
       state.copyWith(
         applying: true,
@@ -181,7 +181,7 @@ class ShiftEditorCubit extends Cubit<ShiftEditorState> {
         clearEvaluation: true,
       ),
     );
-    final result = await shiftRepository.deleteShift(shiftId);
+    final result = await shiftRepository.deleteShift(shiftId, reason: reason);
     result.fold(
       (failure) => _safeEmit(
         state.copyWith(applying: false, errorMessage: failure.message),
