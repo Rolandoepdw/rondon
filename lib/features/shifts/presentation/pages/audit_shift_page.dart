@@ -157,7 +157,9 @@ class _AuditShiftPageState extends State<AuditShiftPage> {
                 ),
               ),
               AppBadge(
-                label: deficit ? 'Déficit' : shift.status.displayName,
+                label: deficit
+                    ? 'Déficit'
+                    : shift.displayStatus(DateTime.now()),
                 type: deficit ? AppBadgeType.error : AppBadgeType.info,
               ),
             ],

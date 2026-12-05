@@ -30,6 +30,7 @@ import 'package:rondon/features/messaging/domain/usecases/build_reminder_message
 import 'package:rondon/core/services/whatsapp_service.dart';
 import 'package:rondon/core/services/notification_service.dart';
 import 'package:rondon/core/services/backup_service.dart';
+import 'package:rondon/features/notifications/data/reminder_coordinator.dart';
 
 final sl = GetIt.instance;
 
@@ -39,6 +40,13 @@ Future<void> init() async {
   sl.registerLazySingleton(() => WhatsAppService());
   sl.registerLazySingleton(() => NotificationService());
   sl.registerLazySingleton(() => BackupService(appDatabase: sl()));
+  sl.registerLazySingleton(
+    () => ReminderCoordinator(
+      shiftRepository: sl(),
+      settingsRepository: sl(),
+      notificationService: sl(),
+    ),
+  );
 
   //! Presentation / Cubits
   sl.registerFactory(
@@ -48,6 +56,7 @@ Future<void> init() async {
       auditShiftAttendance: sl(),
       executeSubstitution: sl(),
       getReplacementCandidates: sl(),
+      reminderCoordinator: sl(),
     ),
   );
   sl.registerFactory(() => NeighborsCubit(repository: sl()));

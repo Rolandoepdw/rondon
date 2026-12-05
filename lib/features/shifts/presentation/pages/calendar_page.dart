@@ -453,7 +453,7 @@ class _DayShift extends StatelessWidget {
                 ),
               ),
               AppBadge(
-                label: deficit ? 'Déficit' : shift.status.displayName,
+                label: shift.displayStatus(DateTime.now()),
                 type: deficit ? AppBadgeType.error : _badgeType(shift.status),
               ),
             ],

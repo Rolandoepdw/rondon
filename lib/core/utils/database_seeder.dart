@@ -80,6 +80,18 @@ class DatabaseSeeder {
       where: 'key = ?',
       whereArgs: ['notification_time_evening'],
     );
+    for (final key in [
+      'notifications_enabled',
+      'reminder_morning_enabled',
+      'reminder_evening_enabled',
+    ]) {
+      await txn.update(
+        'app_settings',
+        {'value': '1'},
+        where: 'key = ?',
+        whereArgs: [key],
+      );
+    }
   }
 
   // ---------------------------------------------------------------------------

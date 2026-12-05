@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:developer' as dev;
 import 'dart:io';
 
@@ -18,6 +19,7 @@ import 'package:rondon/core/widgets/app_navigation.dart';
 import 'package:rondon/features/neighbors/presentation/cubit/base_squads_cubit.dart';
 import 'package:rondon/features/neighbors/presentation/cubit/neighbors_cubit.dart';
 import 'package:rondon/features/neighbors/presentation/pages/neighbors_page.dart';
+import 'package:rondon/features/notifications/data/reminder_coordinator.dart';
 import 'package:rondon/features/settings/presentation/pages/settings_page.dart';
 import 'package:rondon/features/shifts/presentation/cubit/shift_templates_cubit.dart';
 import 'package:rondon/features/shifts/presentation/cubit/shifts_cubit.dart';
@@ -41,6 +43,8 @@ void main() async {
   await di.init();
   try {
     await di.sl<NotificationService>().init();
+    await di.sl<ReminderCoordinator>().requestPermissions();
+    await di.sl<ReminderCoordinator>().reschedule();
   } catch (error, stack) {
     // Notifications are a convenience, never a reason to block the app.
     dev.log(
@@ -92,6 +96,32 @@ class MainNavigationPage extends StatefulWidget {
 
 class _MainNavigationPageState extends State<MainNavigationPage> {
   int _currentIndex = 0;
+  StreamSubscription<String>? _notificationSubscription;
+
+  @override
+  void initState() {
+    super.initState();
+    _notificationSubscription = di.sl<NotificationService>().taps.listen(
+      _handleNotificationPayload,
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _handleNotificationPayload(
+        di.sl<NotificationService>().takeLaunchPayload(),
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _notificationSubscription?.cancel();
+    super.dispose();
+  }
+
+  void _handleNotificationPayload(String? payload) {
+    if (payload == null || !mounted) return;
+    setState(() => _currentIndex = 0);
+    context.read<ShiftsCubit>().loadDashboard();
+  }
 
   static const _destinations = [
     AppNavDestination(

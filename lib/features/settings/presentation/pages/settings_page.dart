@@ -14,6 +14,7 @@ import 'package:rondon/core/widgets/app_page_header.dart';
 import 'package:rondon/core/widgets/app_text_field.dart';
 import 'package:rondon/features/neighbors/presentation/cubit/base_squads_cubit.dart';
 import 'package:rondon/features/neighbors/presentation/cubit/neighbors_cubit.dart';
+import 'package:rondon/features/notifications/data/reminder_coordinator.dart';
 import 'package:rondon/features/settings/domain/repositories/settings_repository.dart';
 import 'package:rondon/features/shifts/presentation/cubit/shift_templates_cubit.dart';
 import 'package:rondon/features/shifts/presentation/cubit/shifts_cubit.dart';
@@ -35,6 +36,9 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _allowUnderQuota = true;
   String _morningTime = '08:00';
   String _eveningTime = '20:00';
+  bool _notificationsEnabled = true;
+  bool _morningReminderEnabled = true;
+  bool _eveningReminderEnabled = true;
 
   @override
   void initState() {
@@ -47,6 +51,9 @@ class _SettingsPageState extends State<SettingsPage> {
     final underQuota = await _settingsRepo.getAllowUnderQuota();
     final morning = await _settingsRepo.getMorningNotificationTime();
     final evening = await _settingsRepo.getEveningNotificationTime();
+    final notifications = await _settingsRepo.getNotificationsEnabled();
+    final morningEnabled = await _settingsRepo.getMorningReminderEnabled();
+    final eveningEnabled = await _settingsRepo.getEveningReminderEnabled();
 
     if (!mounted) return;
     setState(() {
@@ -54,6 +61,9 @@ class _SettingsPageState extends State<SettingsPage> {
       _allowUnderQuota = underQuota.getOrElse(() => true);
       _morningTime = morning.getOrElse(() => '08:00');
       _eveningTime = evening.getOrElse(() => '20:00');
+      _notificationsEnabled = notifications.getOrElse(() => true);
+      _morningReminderEnabled = morningEnabled.getOrElse(() => true);
+      _eveningReminderEnabled = eveningEnabled.getOrElse(() => true);
     });
   }
 
@@ -121,23 +131,53 @@ class _SettingsPageState extends State<SettingsPage> {
                 const SizedBox(height: AppSizes.lg),
                 _Section(
                   title: 'Recordatorios',
-                  description: 'Horarios sugeridos para enviar los mensajes de WhatsApp.',
+                  description: 'Avisos locales de auditorías pendientes y de la guardia de cada noche.',
                   children: [
-                    _SettingRow(
+                    _SwitchRow(
+                      icon: Icons.notifications_active_outlined,
+                      title: 'Activar recordatorios',
+                      subtitle: 'Programa avisos aunque la app esté cerrada.',
+                      value: _notificationsEnabled,
+                      onChanged: _setNotificationsEnabled,
+                    ),
+                    const Divider(),
+                    _SwitchRow(
                       icon: Icons.wb_twilight_outlined,
                       title: 'Aviso de la mañana',
+                      subtitle: 'Auditorías pendientes de la noche anterior.',
+                      value: _morningReminderEnabled,
+                      onChanged: _setMorningEnabled,
+                    ),
+                    _SettingRow(
+                      icon: Icons.schedule_outlined,
+                      title: 'Hora del aviso matutino',
                       value: _morningTime,
-                      subtitle:
-                          'Cierre de la noche anterior y auditoría pendiente.',
+                      subtitle: 'Se recalcula al abrir la app o cambiar datos.',
                       onTap: () => _showTimeDialog(context, isMorning: true),
                     ),
                     const Divider(),
-                    _SettingRow(
+                    _SwitchRow(
                       icon: Icons.nightlight_outlined,
                       title: 'Aviso de la noche',
+                      subtitle: 'Quiénes tienen guardia hoy.',
+                      value: _eveningReminderEnabled,
+                      onChanged: _setEveningEnabled,
+                    ),
+                    _SettingRow(
+                      icon: Icons.schedule_outlined,
+                      title: 'Hora del aviso nocturno',
                       value: _eveningTime,
-                      subtitle: 'Recordatorio para quienes tienen guardia hoy.',
+                      subtitle: 'Se recalcula al abrir la app o cambiar datos.',
                       onTap: () => _showTimeDialog(context, isMorning: false),
+                    ),
+                    const Divider(),
+                    _SettingRow(
+                      icon: Icons.send_outlined,
+                      title: 'Probar notificación',
+                      value: 'Enviar',
+                      subtitle:
+                          'Comprueba permisos y sonido en este dispositivo.',
+                      onTap: _testNotification,
                     ),
                   ],
                 ),
@@ -364,12 +404,61 @@ class _SettingsPageState extends State<SettingsPage> {
     return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
+  Future<void> _setNotificationsEnabled(bool value) async {
+    final result = await _settingsRepo.setNotificationsEnabled(value);
+    if (!mounted) return;
+    if (result.isLeft()) {
+      _showWriteError(result.fold((failure) => failure.message, (_) => ''));
+      return;
+    }
+    setState(() => _notificationsEnabled = value);
+    final coordinator = sl<ReminderCoordinator>();
+    if (value) {
+      await coordinator.requestPermissions();
+    }
+    await coordinator.reschedule();
+  }
+
+  Future<void> _setMorningEnabled(bool value) async {
+    final result = await _settingsRepo.setMorningReminderEnabled(value);
+    if (!mounted) return;
+    if (result.isLeft()) {
+      _showWriteError(result.fold((failure) => failure.message, (_) => ''));
+      return;
+    }
+    setState(() => _morningReminderEnabled = value);
+    await sl<ReminderCoordinator>().reschedule();
+  }
+
+  Future<void> _setEveningEnabled(bool value) async {
+    final result = await _settingsRepo.setEveningReminderEnabled(value);
+    if (!mounted) return;
+    if (result.isLeft()) {
+      _showWriteError(result.fold((failure) => failure.message, (_) => ''));
+      return;
+    }
+    setState(() => _eveningReminderEnabled = value);
+    await sl<ReminderCoordinator>().reschedule();
+  }
+
+  Future<void> _testNotification() async {
+    final coordinator = sl<ReminderCoordinator>();
+    await coordinator.requestPermissions();
+    await coordinator.sendTest();
+    if (!mounted) return;
+    _showWriteError(
+      'Notificación de prueba enviada. Si no aparece, revisa los permisos '
+      'de notificaciones del sistema.',
+    );
+  }
+
   Future<void> _refreshAllCubits() async {
     if (!mounted) return;
     context.read<NeighborsCubit>().loadNeighbors();
     context.read<BaseSquadsCubit>().loadBaseSquads();
     context.read<ShiftTemplatesCubit>().loadShiftTemplates();
     context.read<ShiftsCubit>().loadDashboard();
+    await sl<ReminderCoordinator>().reschedule();
     await _loadSettings();
   }
 
@@ -469,6 +558,7 @@ class _SettingsPageState extends State<SettingsPage> {
           return;
         }
         setState(() => _morningTime = newTime);
+        await sl<ReminderCoordinator>().reschedule();
       } else {
         final result = await _settingsRepo.setEveningNotificationTime(newTime);
         if (!mounted) return;
@@ -477,6 +567,7 @@ class _SettingsPageState extends State<SettingsPage> {
           return;
         }
         setState(() => _eveningTime = newTime);
+        await sl<ReminderCoordinator>().reschedule();
       }
     });
   }

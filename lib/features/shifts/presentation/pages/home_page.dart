@@ -479,7 +479,7 @@ class _ShiftTicket extends StatelessWidget {
                           children: [
                             _CoverageLabel(shift: shift),
                             AppBadge(
-                              label: shift.status.displayName,
+                              label: shift.displayStatus(DateTime.now()),
                               type: _statusType(shift.status),
                             ),
                             if (deficit)

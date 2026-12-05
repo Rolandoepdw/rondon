@@ -40,7 +40,7 @@ class AppDatabase {
 
       return await openDatabase(
         path,
-        version: 7,
+        version: 8,
         onCreate: _createDB,
         onUpgrade: _onUpgrade,
         onConfigure: _onConfigure,
@@ -193,6 +193,23 @@ class AppDatabase {
       );
       await _migrateChangeLogV7(db);
     }
+
+    if (oldVersion < 8) {
+      AppLogger.update(
+        'DATABASE',
+        'Migrating schema to v8 (notification settings)',
+      );
+      await _ensureNotificationSettings(db);
+    }
+  }
+
+  Future _ensureNotificationSettings(Database db) async {
+    await db.execute('''
+      INSERT OR IGNORE INTO app_settings (key, value, description) VALUES
+      ('notifications_enabled', '1', 'Activa los recordatorios locales'),
+      ('reminder_morning_enabled', '1', 'Recordatorio matutino de auditorías pendientes'),
+      ('reminder_evening_enabled', '1', 'Recordatorio nocturno de la guardia de hoy')
+    ''');
   }
 
   Future _migrateChangeLogV7(Database db) async {
@@ -301,7 +318,10 @@ class AppDatabase {
         ('min_days_between_shifts', '3', 'Días mínimos de descanso entre turnos para un mismo vecino'),
         ('allow_under_quota', '1', 'Permite cerrar guardias con déficit de personal (1=Sí, 0=No)'),
         ('notification_time_morning', '08:00', 'Horario de envío de recordatorio matutino (HH:mm)'),
-        ('notification_time_evening', '20:00', 'Horario de envío de recordatorio nocturno (HH:mm)')
+        ('notification_time_evening', '20:00', 'Horario de envío de recordatorio nocturno (HH:mm)'),
+        ('notifications_enabled', '1', 'Activa los recordatorios locales'),
+        ('reminder_morning_enabled', '1', 'Recordatorio matutino de auditorías pendientes'),
+        ('reminder_evening_enabled', '1', 'Recordatorio nocturno de la guardia de hoy')
       ''');
 
       // 2. Shift Templates

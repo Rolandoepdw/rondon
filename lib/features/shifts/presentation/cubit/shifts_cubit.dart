@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 
 import 'package:rondon/features/neighbors/domain/entities/neighbor.dart';
+import 'package:rondon/features/notifications/data/reminder_coordinator.dart';
 import 'package:rondon/features/shifts/domain/entities/scheduled_shift.dart';
 import 'package:rondon/features/shifts/domain/repositories/shift_repository.dart';
 import 'package:rondon/features/shifts/domain/usecases/audit_shift_attendance.dart';
@@ -113,6 +116,7 @@ class ShiftsCubit extends Cubit<ShiftsState> {
   final AuditShiftAttendance auditShiftAttendance;
   final ExecuteSubstitution executeSubstitution;
   final GetReplacementCandidates getReplacementCandidates;
+  final ReminderCoordinator? reminderCoordinator;
   int _dashboardRequest = 0;
   int _rangeRequest = 0;
   int _replacementRequest = 0;
@@ -123,6 +127,7 @@ class ShiftsCubit extends Cubit<ShiftsState> {
     required this.auditShiftAttendance,
     required this.executeSubstitution,
     required this.getReplacementCandidates,
+    this.reminderCoordinator,
   }) : super(const ShiftsState());
 
   Future<void> loadDashboard() async {
@@ -236,6 +241,7 @@ class ShiftsCubit extends Cubit<ShiftsState> {
         );
         await loadRange(startDate, endDate);
         await loadDashboard();
+        unawaited(reminderCoordinator?.reschedule());
       },
     );
   }
@@ -380,5 +386,6 @@ class ShiftsCubit extends Cubit<ShiftsState> {
       await loadRange(start, end);
     }
     await loadDashboard();
+    unawaited(reminderCoordinator?.reschedule());
   }
 }

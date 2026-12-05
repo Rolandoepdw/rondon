@@ -148,4 +148,58 @@ class SettingsRepositoryImpl implements ISettingsRepository {
       return Left(DatabaseFailure(e.toString()));
     }
   }
+
+  @override
+  Future<Either<Failure, bool>> getNotificationsEnabled() =>
+      _getBool('notifications_enabled', true);
+
+  @override
+  Future<Either<Failure, void>> setNotificationsEnabled(bool enabled) =>
+      _setBool('notifications_enabled', enabled);
+
+  @override
+  Future<Either<Failure, bool>> getMorningReminderEnabled() =>
+      _getBool('reminder_morning_enabled', true);
+
+  @override
+  Future<Either<Failure, void>> setMorningReminderEnabled(bool enabled) =>
+      _setBool('reminder_morning_enabled', enabled);
+
+  @override
+  Future<Either<Failure, bool>> getEveningReminderEnabled() =>
+      _getBool('reminder_evening_enabled', true);
+
+  @override
+  Future<Either<Failure, void>> setEveningReminderEnabled(bool enabled) =>
+      _setBool('reminder_evening_enabled', enabled);
+
+  Future<Either<Failure, bool>> _getBool(String key, bool fallback) async {
+    try {
+      final db = await appDatabase.database;
+      final result = await db.query(
+        'app_settings',
+        where: 'key = ?',
+        whereArgs: [key],
+      );
+      if (result.isEmpty) return Right(fallback);
+      return Right((result.first['value'] as String) == '1');
+    } catch (e) {
+      return Left(DatabaseFailure(e.toString()));
+    }
+  }
+
+  Future<Either<Failure, void>> _setBool(String key, bool value) async {
+    try {
+      final db = await appDatabase.database;
+      await db.update(
+        'app_settings',
+        {'value': value ? '1' : '0'},
+        where: 'key = ?',
+        whereArgs: [key],
+      );
+      return const Right(null);
+    } catch (e) {
+      return Left(DatabaseFailure(e.toString()));
+    }
+  }
 }

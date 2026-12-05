@@ -199,6 +199,14 @@ class ScheduledShiftEntity extends Equatable {
 
   bool hasEnded(DateTime now) => !now.isBefore(endsAt);
 
+  /// `EN_CURSO` is derived from the clock instead of being persisted. This
+  /// keeps it correct without a background job that mutates rows.
+  bool isOngoing(DateTime now) =>
+      !now.isBefore(startsAt) && now.isBefore(endsAt);
+
+  String displayStatus(DateTime now) =>
+      isOngoing(now) ? 'En curso' : status.displayName;
+
   factory ScheduledShiftEntity.fromMap(
     Map<String, dynamic> map, {
     ShiftTemplateEntity? template,

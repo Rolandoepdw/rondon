@@ -27,7 +27,7 @@ class BackupFileInfo {
 class BackupService {
   static const formatName = 'rondon-backup';
   static const formatVersion = 1;
-  static const schemaVersion = 7;
+  static const schemaVersion = 8;
 
   static const _tables = [
     'app_settings',
