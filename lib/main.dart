@@ -11,6 +11,7 @@ import 'package:intl/intl.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:rondon/core/services/notification_service.dart';
+import 'package:rondon/core/services/google_drive_service.dart';
 import 'package:rondon/core/theme/app_colors.dart';
 import 'package:rondon/core/theme/app_sizes.dart';
 import 'package:rondon/core/theme/app_theme.dart';
@@ -55,6 +56,8 @@ void main() async {
   }
 
   Bloc.observer = AppBlocObserver();
+
+  unawaited(di.sl<GoogleDriveService>().uploadLatest());
 
   runApp(const RondonApp());
 }

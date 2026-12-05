@@ -132,6 +132,18 @@ void main() {
         whereArgs: ['min_days_between_shifts'],
       )).single;
       expect(settings['value'], '1');
+
+      final notificationSettings = await db.query(
+        'app_settings',
+        where: 'key IN (?, ?, ?)',
+        whereArgs: [
+          'notifications_enabled',
+          'reminder_morning_enabled',
+          'reminder_evening_enabled',
+        ],
+      );
+      expect(notificationSettings.length, 3);
+      expect(notificationSettings.every((row) => row['value'] == '1'), true);
     },
   );
 }

@@ -13,7 +13,7 @@ Rondón está pensada para una persona administradora que necesita responder tre
 | **Hoy** | Cobertura de la noche, turnos en curso, integrantes, contacto por WhatsApp y acceso a la auditoría. |
 | **Calendario** | Vista mensual con estado por turno, detalle del día y acceso a la auditoría de noches pasadas. |
 | **Comunidad** | Directorio de vecinos con búsqueda, filtros por deuda/estado, cuadrillas de afinidad y plantillas de turno. |
-| **Ajustes** | Días mínimos de descanso, permiso de déficit, horarios de recordatorio y herramientas de datos. |
+| **Ajustes** | Días mínimos de descanso, permiso de déficit, recordatorios locales, copias de seguridad y Google Drive. |
 
 ### Reglas que respeta el motor
 
@@ -109,6 +109,9 @@ La suite cubre:
 - invariantes del planificador: cupo, descanso, género, seguridad, no duplicar personas en el día e idempotencia;
 - ciclo completo de sustitución, auditoría y balance sin doble cobro;
 - triggers del ledger y restricción de borrado;
+- snapshot de plantilla, reapertura de auditoría y historial que sobrevive al borrado;
+- excepciones de calendario, baja guiada de vecinos y limpieza de turnos;
+- recordatorios locales y copia/restauración JSON;
 - semilla de datos y mensajes de WhatsApp.
 
 Los tests de integración comparten el archivo SQLite local, por eso `dart_test.yaml` fija `concurrency: 1`.
@@ -128,9 +131,38 @@ activa el **Modo para desarrolladores** de Windows (`Configuración → Sistema 
 ## Datos y privacidad
 
 - Todo vive en `rondon.db` en el directorio de bases de datos de la app.
-- No hay telemetría, red obligatoria ni backend.
-- La única salida a red es el enlace de WhatsApp que abre el administrador.
+- Los recordatorios son notificaciones locales: no salen del dispositivo.
+- El backup local es un JSON versionado en la carpeta `backups`.
+- Google Drive es opcional y solo guarda una copia en la carpeta privada de la app (`drive.appdata`). No hay sincronización ni edición simultánea entre dispositivos.
+- Los tokens de Google se guardan en el almacén seguro del sistema, nunca en la base ni en la copia.
 - Borrar o sembrar la base se hace desde Ajustes, con confirmación.
+
+### Google Drive
+
+La app funciona sin Google. Para habilitar el respaldo remoto hay que compilar con un cliente OAuth de tipo **Desktop app**:
+
+```bash
+flutter build windows --release \
+  --dart-define=GOOGLE_CLIENT_ID=tu-client-id.apps.googleusercontent.com \
+  --dart-define=GOOGLE_CLIENT_SECRET=tu-client-secret
+```
+
+En Google Cloud:
+
+1. Crear un proyecto y habilitar **Google Drive API**.
+2. Configurar la pantalla de consentimiento OAuth.
+3. Añadir el scope `https://www.googleapis.com/auth/drive.appdata`.
+4. Crear credenciales OAuth de tipo **Desktop app**.
+5. Publicar la app o mantenerla en modo pruebas. En modo pruebas los refresh tokens pueden caducar a los 7 días.
+
+La copia se actualiza al abrir la app, como máximo una vez al día, y se puede forzar desde Ajustes. Es solo respaldo/restauración: no sincroniza cambios entre dispositivos.
+
+### Notificaciones
+
+- Windows: usa notificaciones programadas de Windows; funcionan con la app cerrada.
+- Android: requiere permiso de notificaciones y, si el sistema lo permite, alarma exacta; se reprograman tras reiniciar.
+- iOS/macOS: notificaciones locales con permiso del sistema.
+- Linux: el backend no tiene scheduler; la app funciona, pero no programa recordatorios.
 
 ---
 
@@ -138,6 +170,6 @@ activa el **Modo para desarrolladores** de Windows (`Configuración → Sistema 
 
 Rondón es una aplicación de un solo administrador y un solo dispositivo. Las siguientes piezas quedan fuera del alcance actual:
 
-- sincronización multiusuario o en la nube;
-- disponibilidad/vacaciones por fechas (hoy se usa `is_active = 0`);
-- notificaciones push programadas por el sistema (los horarios se guardan, pero el envío es asistido por WhatsApp).
+- sincronización multiusuario o edición simultánea entre dispositivos (Drive es solo backup/restore);
+- disponibilidad/vacaciones por fechas (hoy se usa `is_active = 0` y la baja guiada);
+- notificaciones push remotas (los recordatorios son locales).

@@ -105,6 +105,28 @@ class BackupService {
     }
   }
 
+  /// Creates a fresh snapshot and copies it to [targetPath]. Used by the file
+  /// picker so the user can keep a copy outside the app data directory.
+  Future<Either<Failure, BackupFileInfo>> exportToFile(
+    String targetPath,
+  ) async {
+    final created = await createBackup();
+    return created.fold((failure) async => Left(failure), (info) async {
+      try {
+        final target = await File(info.path).copy(targetPath);
+        return Right(
+          BackupFileInfo(
+            path: target.path,
+            createdAt: info.createdAt,
+            sizeBytes: await target.length(),
+          ),
+        );
+      } catch (e) {
+        return Left(DatabaseFailure('No se pudo exportar la copia: $e'));
+      }
+    });
+  }
+
   Future<Either<Failure, List<BackupFileInfo>>> listBackups() async {
     try {
       final db = await appDatabase.database;

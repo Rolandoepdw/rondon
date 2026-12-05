@@ -77,8 +77,10 @@ class ReminderCoordinator {
     await notificationService.scheduleAll(requests);
   }
 
-  Future<bool?> requestPermissions() =>
-      notificationService.requestPermissions();
+  Future<bool?> requestPermissions({bool requestExactAlarms = false}) =>
+      notificationService.requestPermissions(
+        requestExactAlarms: requestExactAlarms,
+      );
 
   Future<void> sendTest() => notificationService.showTestNotification();
 }

@@ -82,7 +82,7 @@ class NotificationService {
     return payload;
   }
 
-  Future<bool?> requestPermissions() async {
+  Future<bool?> requestPermissions({bool requestExactAlarms = false}) async {
     if (!_initialized) return null;
     if (kIsWeb) return null;
 
@@ -92,12 +92,14 @@ class NotificationService {
             AndroidFlutterLocalNotificationsPlugin
           >();
       final notifications = await android?.requestNotificationsPermission();
-      try {
-        _exactAlarmsAllowed =
-            await android?.requestExactAlarmsPermission() ?? false;
-      } catch (error) {
-        _exactAlarmsAllowed = false;
-        dev.log('Exact alarms unavailable: $error', name: 'NOTIFICATIONS');
+      if (requestExactAlarms) {
+        try {
+          _exactAlarmsAllowed =
+              await android?.requestExactAlarmsPermission() ?? false;
+        } catch (error) {
+          _exactAlarmsAllowed = false;
+          dev.log('Exact alarms unavailable: $error', name: 'NOTIFICATIONS');
+        }
       }
       return notifications;
     }
@@ -176,6 +178,12 @@ class NotificationService {
       notificationDetails: _details,
       payload: 'home',
     );
+  }
+
+  Future<List<int>> pendingReminderIds() async {
+    if (!_initialized) return const [];
+    final pending = await _notifications.pendingNotificationRequests();
+    return pending.map((request) => request.id).toList();
   }
 
   Future<void> _cancelWindow(DateTime now) async {

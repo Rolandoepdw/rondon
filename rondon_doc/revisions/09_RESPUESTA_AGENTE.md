@@ -146,3 +146,31 @@ turno. Por eso queda fuera del core actual.
 - `flutter test`: **67 tests** verdes (incluye migraciÃ³n v5â†’v6).
 - Nuevo: `test/integration/v6_product_decisions_integration_test.dart` y
   `test/database/v6_migration_test.dart`.
+
+---
+
+## Actualización v1.3 — schema v8
+
+| Punto | Estado | Evidencia |
+| :--- | :--- | :--- |
+| Historial al borrar turnos | FIXED | Columnas snapshot en `schedule_change_log`, `shift_id` nullable, `DELETE_SHIFT`; migración v7. |
+| Baja de vecino | FIXED | Retira turnos futuros pendientes, registra cada `REMOVE` y recalcula cobertura; bloquea si hay asistencia futura decidida. |
+| Excepción con limpieza | FIXED | Preview + borrado transaccional solo de turnos seguros; bloquea auditados/ledger. |
+| Notificaciones reales | FIXED | `flutter_local_notifications 22.x` + `timezone`; Windows Toast programado, Android con permisos/receptores, iOS/macOS. |
+| `EN_CURSO` | FIXED | Derivado de `startsAt`/`endsAt`; no se persiste ni depende de un job. |
+| Backup a archivo | FIXED | Export/import JSON con selector de archivo. |
+| Google Drive | FIXED (configurable) | OAuth de app instalada, scope `drive.appdata`, archivo rodante, tokens en almacén seguro, backup al abrir máximo 1/día. |
+
+### Verificación
+
+- `flutter analyze`: limpio.
+- `flutter test --no-pub`: **79 tests** verdes.
+- Build Windows release correcto; la app arranca con `APPDATA` temporal y crea la BD v8.
+- Prueba de scheduler Windows: se programó una notificación y `pendingNotificationRequests` devolvió el ID esperado.
+
+### Limitaciones declaradas
+
+- Google Drive no sincroniza entre dispositivos; es backup/restore.
+- Sin `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` la sección Drive aparece como no configurada.
+- Linux no tiene scheduler de notificaciones.
+- Windows requiere Modo para desarrolladores para compilar plugins, o los junctions equivalentes en el entorno de build.

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -324,6 +326,27 @@ void main() {
       expect(await _balance(db, 'n1'), -1);
     },
   );
+
+  test('backup can be exported to a chosen file and imported back', () async {
+    await insertTemplate(db, 'tpl-1');
+    await insertNeighbor(db, 'n1', name: 'Neighbor One');
+    await insertShift(db, 's1', '2026-11-10', 'tpl-1');
+
+    final backup = BackupService(appDatabase: appDatabase);
+    final exportPath =
+        '${Directory.systemTemp.path}${Platform.pathSeparator}'
+        'rondon-export-${DateTime.now().microsecondsSinceEpoch}.json';
+    final exported = await backup.exportToFile(exportPath);
+    expect(exported.isRight(), true);
+    expect(File(exportPath).existsSync(), true);
+
+    await DatabaseSeeder.clearDatabase();
+    expect(await db.query('neighbors'), isEmpty);
+
+    expect((await backup.restoreBackup(exportPath)).isRight(), true);
+    expect((await db.query('neighbors')).length, 1);
+    await File(exportPath).delete();
+  });
 
   test('minimum rest setting never accepts zero', () async {
     final settings = SettingsRepositoryImpl(appDatabase: appDatabase);

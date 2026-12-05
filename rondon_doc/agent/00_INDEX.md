@@ -50,12 +50,12 @@ When work happens:
 
 ## Current iteration
 
-- **Iteration:** Product decisions after the external review (schema v6).
-- **Goal:** freeze template history, correct audits safely, expose the full
-  change log, add calendar exceptions, backup/restore, shift deletion and
-  neighbor deactivation.
-- **Status:** all selected decisions landed and tested; notifications/`EN_CURSO`
-  remain deferred by `D-026`.
+- **Iteration:** Reliability, notifications and cloud backup (schema v8).
+- **Goal:** preserve history across deletes, guide deactivation/exception cleanup,
+  implement real local reminders, export/import to files and Google Drive backup.
+- **Status:** all selected decisions landed. Notifications use OS scheduling and
+  `EN_CURSO` is derived. Google Drive is backup-only and needs build-time OAuth
+  credentials. Linux has no scheduler.
 - **Review response:** `rondon_doc/revisions/09_RESPUESTA_AGENTE.md`.
 - **Non-goal for this iteration:** public/user documentation rewrite, cloud sync,
   multi-user, automatic push notifications.

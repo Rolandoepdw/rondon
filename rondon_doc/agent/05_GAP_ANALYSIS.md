@@ -149,10 +149,10 @@ found real defects. The response is in `revisions/09_RESPUESTA_AGENTE.md`.
   Settings â†’ â€œNoches sin rondaâ€.
 - **Tests:** generation skips the excluded date.
 
-### GAP-027 â€” Notification/EN_CURSO dead feature (R-23)
+### GAP-027 - Notification/EN_CURSO dead feature (R-23)
 
-- **Status:** `DEFERRED`.
-- **Target:** implement scheduler/permissions or remove the promise.
+- **Status:** `DONE`.
+- **What landed:** real local scheduler and derived `EN_CURSO` (`D-030`, `D-031`). Push/remote notifications remain out of scope.
 
 ### GAP-028 â€” Query batching (R-24)
 
@@ -183,14 +183,10 @@ found real defects. The response is in `revisions/09_RESPUESTA_AGENTE.md`.
 - **What landed:** filtered `ChangeLogPage` and `getChangeLog`; action, reason,
   violations and timestamp are visible.
 
-### GAP-010 â€” Inactive neighbors still occupy coverage/rest
+### GAP-010 - Inactive neighbors still occupy coverage/rest
 
-- **Status:** `PARTIAL`.
-- **Why:** deactivating a neighbor after scheduling leaves their future
-  assignments counting as cover and blocking rest. The UX now makes
-  deactivation primary, so this needs a follow-up policy.
-- **Target:** remove or warn about future assignments on deactivation, or exclude
-  inactive neighbors from coverage/rest. Decision pending.
+- **Status:** `DONE`.
+- **What landed:** deactivation removes future pending assignments in the same transaction, recalculates coverage and logs each `REMOVE`. Past/audited history and ledger stay untouched.
 
 ### GAP-011 â€” Template edits do not revalidate existing shifts
 
@@ -221,7 +217,7 @@ found real defects. The response is in `revisions/09_RESPUESTA_AGENTE.md`.
 ## P2 â€” later
 
 - `GAP-015` Export/import backup â€” **DONE** (JSON backup/restore).
-- `GAP-016` Notification tracking / scheduled reminders.
+- `GAP-016` Notification tracking / scheduled reminders - **DONE**.
 - `GAP-017` Vacation/unavailability date ranges â€” partially covered by calendar
   exceptions.
 - `GAP-018` Weekly load cap (`R-SOFT-06`).
@@ -229,6 +225,8 @@ found real defects. The response is in `revisions/09_RESPUESTA_AGENTE.md`.
 - `GAP-020` Change-log retention/export.
 - `GAP-021` Destructive rebuild of a range (`WF-PLAN-09`).
 - `GAP-022` Clear-data semantics for `app_settings` (currently preserved).
+- `GAP-033` Google Drive backup - **DONE** behind build-time OAuth config; no sync.
+- `GAP-034` Change log survives shift deletion - **DONE** (v7 snapshots).
 
 ## Existing risks
 
@@ -241,7 +239,7 @@ found real defects. The response is in `revisions/09_RESPUESTA_AGENTE.md`.
 | `RISK-05` | Manual changes must not alter ledger. | Repository only writes change log. |
 | `RISK-06` | Audit reopen can double-pay if compensating entries are wrong. | Tested; entries reverse the net ledger sum. |
 | `RISK-07` | DST can repeat a calendar day. | Fixed; keep calendar arithmetic. |
-| `RISK-08` | Inactive neighbors still count as coverage. | `GAP-010`. |
+| `RISK-08` | Inactive neighbors still count as coverage. | Resolved by deactivation cleanup (`GAP-010`). |
 | `RISK-09` | Template edits change displayed coverage without revalidation. | Resolved by snapshots (`GAP-011`). |
 | `RISK-10` | A hard delete could destroy accounting history. | Blocked for audited shifts and any shift with ledger rows. |
 
@@ -255,5 +253,5 @@ found real defects. The response is in `revisions/09_RESPUESTA_AGENTE.md`.
 - [x] Template snapshots, audit reopen, full change log, exceptions, backup,
   shift delete and neighbor deactivation landed.
 - [x] `flutter analyze` clean.
-- [x] Full test suite green (67 tests).
+- [x] Full test suite green (79 tests).
 - [x] Windows build/run verified after the final commit.

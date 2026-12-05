@@ -234,15 +234,11 @@
 - **Why:** History and balances must survive a neighbor leaving the roster.
 - **Consequences:** Detail page icon and confirmation adapt to the current state.
 
-### D-026 — Notifications and `EN_CURSO` remain deferred
+### D-026 — Notifications and `EN_CURSO`
 
-- **Status:** deferred to the next iteration.
-- **Decision:** Do not claim a real reminder scheduler yet. The app only stores
-  preferred times. A future iteration must add platform permissions, timezone
-  scheduling, persistence across restarts, tap routing and tests.
-- **Why:** This is a platform integration, not a core scheduling rule.
-- **Consequences:** `EN_CURSO` stays unused until a real open/close lifecycle
-  exists.
+- **Status:** implemented in `D-030` and `D-031`.
+- **Decision:** use real local OS notifications and a derived `EN_CURSO` state. No push server.
+- **Consequences:** platform QA remains for each target OS; Linux scheduling is unsupported.
 
 ## Resolved questions
 
@@ -255,5 +251,48 @@
 
 ## Open questions
 
-1. Notifications / `EN_CURSO`: choose the platform scope and whether reminders
-   must fire with the app closed. Deferred by `D-026`.
+1. Notifications / `EN_CURSO`: implemented as local notifications and derived `EN_CURSO`. Remaining scope is platform QA on each OS.
+2. Google Drive: requires a Google Cloud OAuth client supplied at build time; backup-only, no multi-device sync.
+
+### D-027 — Change log survives shift deletion (v7)
+
+- **Status:** accepted and implemented.
+- **Decision:** `schedule_change_log.shift_id` is nullable with `ON DELETE SET NULL`; the log stores source/target date and template snapshots. `DELETE_SHIFT` records the deletion.
+- **Why:** the history screen must not lose rows when a shift is deleted.
+- **Consequences:** migration v7; `writeChangeLog` is the single writer.
+
+### D-028 — Deactivation is a guided cleanup
+
+- **Status:** accepted and implemented.
+- **Decision:** `is_active = 0` removes future pending assignments, logs each removal and recalcs coverage. Audited/past history and ledger are untouched. Temporary unavailability will be a separate entity.
+- **Consequences:** the detail dialog shows how many future shifts will be removed.
+
+### D-029 — Exceptions clean safe shifts
+
+- **Status:** accepted and implemented.
+- **Decision:** creating an exception previews affected shifts and deletes only non-audited, undecided, ledger-free shifts in the same transaction. Any unsafe shift blocks the exception.
+- **Consequences:** `DELETE_SHIFT` rows preserve context.
+
+### D-030 — Local notifications are the real scheduler
+
+- **Status:** accepted and implemented.
+- **Decision:** `flutter_local_notifications 22.x` plus `timezone`; rolling 7-day schedule with stable IDs; Windows scheduled toasts, Android permissions/boot receiver, iOS/macOS permissions. Linux has no scheduler and is documented.
+- **Consequences:** reminders are rescheduled on launch, settings changes and data changes.
+
+### D-031 — `EN_CURSO` is derived, never persisted
+
+- **Status:** accepted and implemented.
+- **Decision:** `ScheduledShiftEntity.isOngoing(now)` / `displayStatus(now)` derive the state from the clock. The stored status keeps the planning/audit lifecycle.
+- **Why:** no background job should be responsible for a display state.
+
+### D-032 — JSON backup can leave the app folder
+
+- **Status:** accepted and implemented.
+- **Decision:** `exportToFile` copies a fresh snapshot to a user-chosen path; import restores from a chosen file. The payload includes all tables and app settings.
+- **Consequences:** file picker on desktop; the app-data backup folder remains.
+
+### D-033 — Google Drive is backup-only
+
+- **Status:** accepted and implemented behind build-time OAuth config.
+- **Decision:** installed-app OAuth loopback flow (`googleapis_auth`), `drive.appdata` scope, one rolling `rondon-backup.json`, tokens in `flutter_secure_storage`. Upload on launch at most once per day or forced; restore replaces all data. No multi-device sync.
+- **Consequences:** builds without `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` show Drive as not configured; production needs OAuth consent/privacy policy and a published client.

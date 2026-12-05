@@ -36,8 +36,15 @@ SQLite file.
 | `T-V6-08` | `test/database/v6_migration_test.dart` | v5 data migrates to v6 snapshots/exceptions and rest normalizes |
 | `T-V6-09` | `test/widget/product_pages_test.dart` | change log page renders entries and filters |
 | `T-V6-10` | `test/widget/product_pages_test.dart` | exceptions page empty state and add dialog |
+| `T-V7-01` | `test/integration/v7_integrity_integration_test.dart` | shift deletion keeps change-log snapshots |
+| `T-V7-02` | `test/integration/v7_integrity_integration_test.dart` | guided deactivation removes future pending assignments and logs |
+| `T-V7-03` | `test/integration/v7_integrity_integration_test.dart` | exception cleanup deletes safe shifts and blocks audited |
+| `T-NOTIF-01` | `test/features/notifications/reminder_schedule_test.dart` | schedule ordering, skips, disabled reminders and stable IDs |
+| `T-NOTIF-02` | `test/integration/reminder_coordinator_integration_test.dart` | coordinator schedules pending audits and tonight, clears when disabled |
+| `T-BACKUP-02` | `test/integration/v6_product_decisions_integration_test.dart` | export to a chosen file and import back |
+| `T-DRIVE-01` | `test/core/services/google_drive_service_test.dart` | Drive degrades safely when OAuth is not configured |
 
-Current suite: **67 tests**, `flutter analyze` clean.
+Current suite: **79 tests**, `flutter analyze` clean.
 
 ## Test layers
 

@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:intl/intl.dart';
 
 import 'package:rondon/core/theme/app_colors.dart';
 import 'package:rondon/core/theme/app_sizes.dart';
 import 'package:rondon/core/theme/theme_context_ext.dart';
 import 'package:rondon/core/services/backup_service.dart';
+import 'package:rondon/core/services/google_drive_service.dart';
+import 'package:rondon/core/error/failures.dart';
 import 'package:rondon/core/utils/database_seeder.dart';
 import 'package:rondon/core/utils/seed_scenario.dart';
 import 'package:rondon/core/widgets/app_button.dart';
@@ -39,6 +42,9 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _notificationsEnabled = true;
   bool _morningReminderEnabled = true;
   bool _eveningReminderEnabled = true;
+  bool _driveConfigured = false;
+  bool _driveConnected = false;
+  DateTime? _driveRemoteModified;
 
   @override
   void initState() {
@@ -65,6 +71,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _morningReminderEnabled = morningEnabled.getOrElse(() => true);
       _eveningReminderEnabled = eveningEnabled.getOrElse(() => true);
     });
+    await _loadDriveStatus();
   }
 
   @override
@@ -244,6 +251,23 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                     const Divider(),
                     _SettingRow(
+                      icon: Icons.file_download_outlined,
+                      title: 'Exportar copia a archivo',
+                      value: 'Archivo',
+                      subtitle:
+                          'Guarda una copia JSON en la carpeta que elijas.',
+                      onTap: _exportBackupToFile,
+                    ),
+                    const Divider(),
+                    _SettingRow(
+                      icon: Icons.file_upload_outlined,
+                      title: 'Importar copia desde archivo',
+                      value: 'Archivo',
+                      subtitle: 'Restaura una copia JSON que tengas guardada.',
+                      onTap: _importBackupFromFile,
+                    ),
+                    const Divider(),
+                    _SettingRow(
                       icon: Icons.delete_sweep_outlined,
                       title: 'Vaciar base de datos',
                       value: 'Irreversible',
@@ -258,11 +282,59 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                   ],
                 ),
+                const SizedBox(height: AppSizes.lg),
+                _Section(
+                  title: 'Google Drive',
+                  description: 'Respaldo y restauración. No sincroniza edits entre dispositivos.',
+                  children: [
+                    _SettingRow(
+                      icon: Icons.cloud_outlined,
+                      title: _driveStatusTitle,
+                      value: _driveStatusValue,
+                      subtitle: _driveRemoteModified == null
+                          ? 'Sin copia remota detectada.'
+                          : 'Última copia remota: '
+                                '${DateFormat("d MMM yyyy · HH:mm", 'es_ES').format(_driveRemoteModified!)}',
+                      onTap: _loadDriveStatus,
+                    ),
+                    const Divider(),
+                    _SettingRow(
+                      icon: _driveConnected
+                          ? Icons.logout_outlined
+                          : Icons.login_outlined,
+                      title: _driveConnected
+                          ? 'Desconectar Google'
+                          : 'Conectar con Google',
+                      value: _driveConnected ? 'Cuenta' : 'OAuth',
+                      subtitle: _driveConfigured
+                          ? 'La copia se guarda en la carpeta privada de Rondón en tu Drive.'
+                          : 'Faltan GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET en la compilación.',
+                      onTap: _driveConnected ? _disconnectDrive : _connectDrive,
+                    ),
+                    const Divider(),
+                    _SettingRow(
+                      icon: Icons.cloud_upload_outlined,
+                      title: 'Subir copia ahora',
+                      value: 'Drive',
+                      subtitle: 'Fuerza una actualización de la copia remota.',
+                      onTap: _uploadDriveNow,
+                    ),
+                    const Divider(),
+                    _SettingRow(
+                      icon: Icons.cloud_download_outlined,
+                      title: 'Restaurar desde Drive',
+                      value: 'Drive',
+                      subtitle:
+                          'Reemplaza los datos actuales por la copia remota.',
+                      onTap: _restoreFromDrive,
+                    ),
+                  ],
+                ),
                 const SizedBox(height: AppSizes.xl),
                 Center(
                   child: Column(
                     children: [
-                      Text('Rondón 1.2', style: context.textTheme.bodySmall),
+                      Text('Rondón 1.3', style: context.textTheme.bodySmall),
                       const SizedBox(height: 2),
                       Text(
                         'Guardia vecinal, datos en tu dispositivo.',
@@ -278,6 +350,208 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
       ),
+    );
+  }
+
+  String get _driveStatusTitle {
+    if (!_driveConfigured) return 'Google Drive no configurado';
+    return _driveConnected
+        ? 'Google Drive conectado'
+        : 'Google Drive sin conectar';
+  }
+
+  String get _driveStatusValue {
+    if (!_driveConfigured) return 'Config.';
+    return _driveConnected ? 'Activo' : 'Pendiente';
+  }
+
+  Future<void> _loadDriveStatus() async {
+    final drive = sl<GoogleDriveService>();
+    final connected = await drive.isConnected;
+    final remote = await drive.remoteModifiedAt();
+    if (!mounted) return;
+    setState(() {
+      _driveConfigured = drive.isConfigured;
+      _driveConnected = connected;
+      _driveRemoteModified = remote.getOrElse(() => null);
+    });
+  }
+
+  Future<void> _exportBackupToFile() async {
+    try {
+      final path = await FilePicker.saveFile(
+        dialogTitle: 'Guardar copia de Rondón',
+        fileName:
+            'rondon-backup-${DateFormat('yyyyMMdd-HHmm').format(DateTime.now())}.json',
+        type: FileType.custom,
+        allowedExtensions: const ['json'],
+      );
+      if (path == null) return;
+      final result = await sl<BackupService>().exportToFile(path);
+      if (!mounted) return;
+      result.fold(
+        (failure) => _showWriteError(failure.message),
+        (info) => _showWriteError('Copia exportada: ${info.fileName}'),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      _showWriteError('No se pudo exportar la copia: $error');
+    }
+  }
+
+  Future<void> _importBackupFromFile() async {
+    try {
+      final picked = await FilePicker.pickFiles(
+        dialogTitle: 'Elegir copia de Rondón',
+        type: FileType.custom,
+        allowedExtensions: const ['json'],
+      );
+      final path = picked?.files.single.path;
+      if (path == null) return;
+      if (!mounted) return;
+      _confirmFileRestore(path);
+    } catch (error) {
+      if (!mounted) return;
+      _showWriteError('No se pudo abrir el selector de archivos: $error');
+    }
+  }
+
+  void _confirmFileRestore(String path) {
+    final messenger = ScaffoldMessenger.of(context);
+    context.showThemedDialog(
+      title: const Text('Importar copia'),
+      content: const Text(
+        'La copia reemplazará todos los datos actuales. La operación es '
+        'transaccional: si falla, no cambia nada.',
+      ),
+      actions: [
+        AppButton.tertiary(
+          label: 'Cancelar',
+          onPressed: () => Navigator.pop(context),
+        ),
+        AppButton.danger(
+          label: 'Importar',
+          onPressed: () async {
+            Navigator.pop(context);
+            final result = await sl<BackupService>().restoreBackup(path);
+            if (!mounted) return;
+            result.fold(
+              (failure) => messenger.showSnackBar(
+                SnackBar(content: Text(failure.message)),
+              ),
+              (_) async {
+                await _refreshAllCubits();
+                messenger.showSnackBar(
+                  const SnackBar(content: Text('Copia importada.')),
+                );
+              },
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Future<void> _connectDrive() async {
+    final drive = sl<GoogleDriveService>();
+    if (!drive.isConfigured) {
+      _showWriteError(
+        'Google Drive no está configurado en esta compilación. Añade '
+        'GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET al compilar.',
+      );
+      return;
+    }
+    try {
+      await drive.signIn();
+      final uploaded = await drive.uploadLatest(force: true);
+      if (!mounted) return;
+      uploaded.fold(
+        (failure) => _showWriteError(failure.message),
+        (_) => _showWriteError('Google Drive conectado y copia subida.'),
+      );
+      await _loadDriveStatus();
+    } on Failure catch (failure) {
+      if (!mounted) return;
+      _showWriteError(failure.message);
+    } catch (error) {
+      if (!mounted) return;
+      _showWriteError('No se pudo conectar Google Drive: $error');
+    }
+  }
+
+  void _disconnectDrive() {
+    final messenger = ScaffoldMessenger.of(context);
+    context.showThemedDialog(
+      title: const Text('Desconectar Google'),
+      content: const Text(
+        'Se borrarán las credenciales de este dispositivo. La copia que ya '
+        'está en Drive no se elimina.',
+      ),
+      actions: [
+        AppButton.tertiary(
+          label: 'Cancelar',
+          onPressed: () => Navigator.pop(context),
+        ),
+        AppButton.danger(
+          label: 'Desconectar',
+          onPressed: () async {
+            Navigator.pop(context);
+            await sl<GoogleDriveService>().signOut();
+            await _loadDriveStatus();
+            if (!mounted) return;
+            messenger.showSnackBar(
+              const SnackBar(content: Text('Google Drive desconectado.')),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Future<void> _uploadDriveNow() async {
+    final result = await sl<GoogleDriveService>().uploadLatest(force: true);
+    if (!mounted) return;
+    result.fold((failure) => _showWriteError(failure.message), (_) {
+      _showWriteError('Copia subida a Google Drive.');
+      _loadDriveStatus();
+    });
+  }
+
+  void _restoreFromDrive() {
+    final messenger = ScaffoldMessenger.of(context);
+    context.showThemedDialog(
+      title: const Text('Restaurar desde Google Drive'),
+      content: const Text(
+        'La copia remota reemplazará todos los datos actuales. No hay '
+        'sincronización entre dispositivos: es una restauración completa.',
+      ),
+      actions: [
+        AppButton.tertiary(
+          label: 'Cancelar',
+          onPressed: () => Navigator.pop(context),
+        ),
+        AppButton.danger(
+          label: 'Restaurar',
+          onPressed: () async {
+            Navigator.pop(context);
+            final result = await sl<GoogleDriveService>().downloadLatest();
+            if (!mounted) return;
+            result.fold(
+              (failure) => messenger.showSnackBar(
+                SnackBar(content: Text(failure.message)),
+              ),
+              (_) async {
+                await _refreshAllCubits();
+                messenger.showSnackBar(
+                  const SnackBar(
+                    content: Text('Copia restaurada desde Drive.'),
+                  ),
+                );
+              },
+            );
+          },
+        ),
+      ],
     );
   }
 
@@ -414,7 +688,7 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() => _notificationsEnabled = value);
     final coordinator = sl<ReminderCoordinator>();
     if (value) {
-      await coordinator.requestPermissions();
+      await coordinator.requestPermissions(requestExactAlarms: true);
     }
     await coordinator.reschedule();
   }
@@ -443,7 +717,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _testNotification() async {
     final coordinator = sl<ReminderCoordinator>();
-    await coordinator.requestPermissions();
+    await coordinator.requestPermissions(requestExactAlarms: true);
     await coordinator.sendTest();
     if (!mounted) return;
     _showWriteError(
