@@ -83,6 +83,16 @@ class NeighborsCubit extends Cubit<NeighborsState> {
     );
   }
 
+  Future<void> setActive(String id, bool isActive) async {
+    emit(state.copyWith(isLoading: true, errorMessage: null));
+    final result = await repository.setNeighborActive(id, isActive);
+    result.fold(
+      (failure) =>
+          emit(state.copyWith(isLoading: false, errorMessage: failure.message)),
+      (_) => loadNeighbors(),
+    );
+  }
+
   Future<void> removeNeighbor(String id) async {
     emit(state.copyWith(isLoading: true));
     final result = await repository.deleteNeighbor(id);

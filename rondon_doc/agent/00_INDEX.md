@@ -50,13 +50,12 @@ When work happens:
 
 ## Current iteration
 
-- **Iteration:** Agent workbench + manual planning flexibility.
-- **Goal:** document the real scope, make cross-date planning changes possible,
-  replace the seed with deterministic scenario coverage, and add test tools.
-- **Status:** core slice landed and hardened against external review:
-  swap/move/add/remove, overrides, change log, scenario seed, widget test,
-  desktop DB path, audit guards and compensation. Template snapshot, hourly
-  intervals and audit reopen remain P1.
+- **Iteration:** Product decisions after the external review (schema v6).
+- **Goal:** freeze template history, correct audits safely, expose the full
+  change log, add calendar exceptions, backup/restore, shift deletion and
+  neighbor deactivation.
+- **Status:** all selected decisions landed and tested; notifications/`EN_CURSO`
+  remain deferred by `D-026`.
 - **Review response:** `rondon_doc/revisions/09_RESPUESTA_AGENTE.md`.
 - **Non-goal for this iteration:** public/user documentation rewrite, cloud sync,
   multi-user, automatic push notifications.

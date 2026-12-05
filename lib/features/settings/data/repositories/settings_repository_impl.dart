@@ -18,7 +18,8 @@ class SettingsRepositoryImpl implements ISettingsRepository {
         whereArgs: ['min_days_between_shifts'],
       );
       if (result.isNotEmpty) {
-        return Right(int.parse(result.first['value'] as String));
+        final value = int.tryParse(result.first['value'] as String);
+        if (value != null) return Right(value < 1 ? 1 : value);
       }
       return const Right(3);
     } catch (e) {
@@ -28,6 +29,14 @@ class SettingsRepositoryImpl implements ISettingsRepository {
 
   @override
   Future<Either<Failure, void>> setMinDaysBetweenShifts(int days) async {
+    if (days < 1) {
+      return const Left(
+        ValidationFailure(
+          'El descanso mínimo debe ser de al menos 1 día. Nadie puede '
+          'doblar turno el mismo día.',
+        ),
+      );
+    }
     try {
       final db = await appDatabase.database;
       await db.update(

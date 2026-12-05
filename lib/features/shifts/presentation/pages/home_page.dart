@@ -433,7 +433,7 @@ class _ShiftTicket extends StatelessWidget {
     final audited = shift.status == ShiftStatus.auditado;
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final canAdjust = !audited && !shift.date.isBefore(today);
+    final canAdjust = audited || !shift.date.isBefore(today);
     final canAudit = !audited && shift.hasEnded(DateTime.now());
 
     return AppCard(
@@ -611,7 +611,6 @@ class _ShiftTicket extends StatelessWidget {
   }
 
   void _openEditor(BuildContext context) {
-    if (shift.status == ShiftStatus.auditado) return;
     context.showThemedBottomSheet(child: ShiftEditorSheet(shift: shift));
   }
 

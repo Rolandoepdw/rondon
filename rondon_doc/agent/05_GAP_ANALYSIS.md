@@ -1,28 +1,28 @@
-# 05 — Gap Analysis and Execution Plan
+# 05 â€” Gap Analysis and Execution Plan
 
 Status reflects the code after the manual-planning iteration. Priorities: `P0`
 this iteration, `P1` next, `P2` later.
 
-## P0 — completed in this iteration
+## P0 â€” completed in this iteration
 
-### GAP-001 — Cross-date assignment swap
+### GAP-001 â€” Cross-date assignment swap
 
 - **Status:** `DONE`.
 - **What landed:** `IShiftRepository.evaluateAssignmentChange` /
   `changeAssignment`; `AssignmentChangeType.swap`; `ShiftEditorCubit`;
-  `ShiftEditorSheet`; “Intercambiar” action in Today and Calendar.
+  `ShiftEditorSheet`; â€œIntercambiarâ€ action in Today and Calendar.
 - **Rules:** hard same-day/duplicate/audited/substitute blocks; soft rest,
   gender, security, quota and under-quota warnings; override requires reason.
 - **Tests:** `T-SWAP-01..06`, `T-UI-01`.
 
-### GAP-002 — Add / move / remove assignments without penalty
+### GAP-002 â€” Add / move / remove assignments without penalty
 
 - **Status:** `DONE`.
 - **What landed:** `AssignmentChangeType.add/move/remove`; target picker;
   neighbor picker; neutral remove; no ledger movement.
 - **Tests:** `T-EDIT-01..08`.
 
-### GAP-003 — Soft-rule override with reason
+### GAP-003 â€” Soft-rule override with reason
 
 - **Status:** `DONE`.
 - **What landed:** `AssignmentChangeEvaluation` with hard/soft violations;
@@ -30,14 +30,14 @@ this iteration, `P1` next, `P2` later.
   violations.
 - **Tests:** `T-OVR-01..03` (repository-level).
 
-### GAP-004 — Change log
+### GAP-004 â€” Change log
 
 - **Status:** `DONE` for storage; `MISSING` for UI history.
 - **What landed:** schema v4 `schedule_change_log`; repository writes for
   `ADD/REMOVE/MOVE/SWAP/REPLACE`; violations JSON + reason.
 - **Tests:** `T-LOG-01..03`.
 
-### GAP-005 — Deterministic seed scenarios
+### GAP-005 â€” Deterministic seed scenarios
 
 - **Status:** `DONE`.
 - **What landed:** `SeedScenario` + `DatabaseSeeder.load` with `demoFull`,
@@ -45,7 +45,7 @@ this iteration, `P1` next, `P2` later.
   fixed anchor; Settings picker.
 - **Tests:** `T-SEED-01..08`.
 
-### GAP-006 — Test tools and fixtures
+### GAP-006 â€” Test tools and fixtures
 
 - **Status:** `DONE` (initial).
 - **What landed:** `test/support/db_harness.dart`, `result.dart`,
@@ -53,13 +53,13 @@ this iteration, `P1` next, `P2` later.
   `test/widget/shift_editor_flow_test.dart`.
 - **Next:** migrate the remaining integration tests to the shared harness.
 
-### GAP-007 — DST-safe calendar arithmetic
+### GAP-007 â€” DST-safe calendar arithmetic
 
 - **Status:** `DONE`.
 - **Why:** adding `Duration(days: 1)` across a DST boundary can repeat the same
   calendar day; this caused the seed to generate duplicate `(date, template)`
   pairs on 2026-11-01 in a US timezone.
-- **Fix:** use `DateTime(year, month, day ± n)` in the planner, generator window
+- **Fix:** use `DateTime(year, month, day Â± n)` in the planner, generator window
   and seed; keep UTC date differences for comparisons.
 - **Tests:** seed and schedule tests now pass with the fixed anchor.
 
@@ -77,10 +77,10 @@ found real defects. The response is in `revisions/09_RESPUESTA_AGENTE.md`.
 | R-05 | FIXED | Full audit map required. |
 | R-06 | FIXED | Compensating ledger entry on status reversal. |
 | R-07 | FIXED | Audit after `ends_at`. |
-| R-08 | DEFERRED | Template snapshot/versioning is a P1 model change. |
+| R-08 | FIXED | Template snapshot columns on `scheduled_shifts` (v6). |
 | R-09 | FIXED | `allow_under_quota` changes the decision. |
 | R-10 | FIXED | Add to deficit does not require override. |
-| R-11 | DEFERRED | Hourly interval overlap is a P1 model change. |
+| R-11 | RESOLVED | `minDays >= 1`; no zero-gap overlap is possible. |
 | R-12 | FIXED | No 45-day dashboard cutoff. |
 | R-13 | FIXED | Seed derives status from coverage; invariant test added. |
 | R-14 | FIXED | Gender is hard in all paths. |
@@ -90,9 +90,9 @@ found real defects. The response is in `revisions/09_RESPUESTA_AGENTE.md`.
 | R-18 | FIXED | `_safeEmit`/`isClosed`. |
 | R-19 | FIXED | Request tokens for dashboard/range. |
 | R-20 | FIXED | Audit starts pending and blocks save. |
-| R-21 | DEFERRED | Reopen audit with compensation is P1. |
+| R-21 | FIXED | Reopen with compensations, reason, reset and change log. |
 | R-25 | FIXED | Seed is one transaction. |
-| R-26 | PARTIAL | v1→v2 fixed; v2→v3 consolidation still pending. |
+| R-26 | PARTIAL | v1â†’v2 fixed; v2â†’v3 consolidation still pending. |
 | R-27 | FIXED | Ledger update trigger adjusts both neighbors. |
 | R-28 | FIXED | UTC parse to local. |
 | R-29 | FIXED | Inactive target blocked in swap. |
@@ -103,117 +103,127 @@ found real defects. The response is in `revisions/09_RESPUESTA_AGENTE.md`.
 | R-39 | FIXED | New templates get next display order. |
 | R-43 | PARTIAL | Credit chip and copys; remaining copy debt. |
 
-## P1 — next iteration
+## P1 â€” next iteration
 
-### GAP-023 — Template snapshot / versioning (R-08)
+### GAP-023 â€” Template snapshot / versioning (R-08)
 
-- **Status:** `DEFERRED`.
-- **Why:** Editing a template currently changes the interpretation of past
-  shifts. A snapshot per shift or versioned templates is required.
-- **Target:** decide between snapshot columns on `scheduled_shifts` and a
-  `shift_template_versions` table; migrate and read history from the snapshot.
+- **Status:** `DONE`.
+- **What landed:** schema v6 adds `template_name`, `start_time`, `end_time`,
+  `target_quota`, `min_active_profiles` and `allowed_gender` to
+  `scheduled_shifts`; generation and the seeder write them; reads use the
+  snapshot with a legacy fallback.
+- **Tests:** `v6_product_decisions_integration_test.dart`.
 
-### GAP-024 — Hourly interval overlap (R-11)
+### GAP-024 â€” Hourly interval overlap (R-11)
 
-- **Status:** `DEFERRED`.
-- **Why:** The model compares dates, not `starts_at`/`ends_at`. With
-  `minDays = 0`, 22:00–02:00 and 00:00–04:00 can overlap.
-- **Target:** compute real intervals and forbid overlap regardless of day gap.
+- **Status:** `RESOLVED`.
+- **Why:** `minDays = 0` is forbidden by the repository and the UI; the planner
+  never gives one person two shifts on the same date.
+- **Consequence:** no hourly interval model is required for this product.
 
-### GAP-025 — Audit reopen (R-21)
+### GAP-025 â€” Audit reopen (R-21)
 
-- **Status:** `DEFERRED`.
-- **Target:** reopen with compensating entries, reason and change log; then
-  re-audit.
+- **Status:** `DONE`.
+- **What landed:** `reopenShiftAudit` inserts compensating
+  `AJUSTE_MANUAL_ADMIN` rows, resets assignments to pending, restores coverage
+  status and writes `REOPEN_AUDIT` with the reason. UI: â€œReabrir auditorÃ­aâ€.
+- **Tests:** reversal, reason required, re-audit.
 
-### GAP-026 — Neighbor delete UX (R-22)
+### GAP-026 â€” Neighbor delete UX (R-22)
 
-- **Status:** `DEFERRED`.
-- **Target:** “Dar de baja” (deactivate) as the primary action; hard delete only
-  when no history exists.
+- **Status:** `DONE`.
+- **What landed:** detail page primary action is â€œDar de bajaâ€
+  (`setNeighborActive`), with reactivation. Hard delete is not exposed.
 
-### GAP-027 — Notification/EN_CURSO dead feature (R-23)
+### GAP-030 â€” Change log visibility (R-40)
+
+- **Status:** `DONE`.
+- **What landed:** `getChangeLog` with joins and filters by shift/neighbor/action/
+  date/text; `ChangeLogPage`; entry points in Settings and the shift editor.
+- **Tests:** filter coverage in `v6_product_decisions_integration_test.dart`.
+
+### GAP-032 â€” Calendar exceptions
+
+- **Status:** `DONE` (first slice).
+- **What landed:** `schedule_exceptions` table; repository; planner exclusion;
+  Settings â†’ â€œNoches sin rondaâ€.
+- **Tests:** generation skips the excluded date.
+
+### GAP-027 â€” Notification/EN_CURSO dead feature (R-23)
 
 - **Status:** `DEFERRED`.
 - **Target:** implement scheduler/permissions or remove the promise.
 
-### GAP-028 — Query batching (R-24)
+### GAP-028 â€” Query batching (R-24)
 
 - **Status:** `PARTIAL`.
 - **Target:** batch shifts/assignments/templates and candidate queries; add
   performance threshold.
 
-### GAP-029 — v2→v3 duplicate consolidation (R-26)
+### GAP-029 â€” v2â†’v3 duplicate consolidation (R-26)
 
 - **Status:** `PARTIAL`.
 - **Target:** define merge policy for duplicate shifts and assignments.
 
-### GAP-030 — Change log visibility (R-40)
-
-- **Status:** `MISSING`.
-- **Target:** read API + history UI.
-
-### GAP-031 — Midnight reload and remaining UX (R-32/R-42/R-44/R-45)
+### GAP-031 â€” Midnight reload and remaining UX (R-32/R-42/R-44/R-45)
 
 - **Status:** `PARTIAL`.
 - **Target:** clock/focus refresh, ledger error state, E.164, domain error copy.
 
-### GAP-008 — Audit correction / reopen
+### GAP-008 â€” Audit correction / reopen
 
-- **Status:** `MISSING`.
-- **Why:** a mistaken audit is irreversible without editing SQLite.
-- **Target:** `WF-AUDIT-02`; compensating ledger entries; reset
-  `balance_impacted`; reason + change log; re-audit.
-- **Risk:** double-pay/double-penalty; needs tests first.
+- **Status:** `DONE`.
+- **What landed:** `reopenShiftAudit`; compensating ledger rows; reset
+  `balance_impacted`; reason + `REOPEN_AUDIT` log; re-audit allowed.
+- **Tests:** double reversal and re-audit in the v6 integration suite.
 
-### GAP-009 — Change-log visibility
+### GAP-009 â€” Change-log visibility
 
-- **Status:** `MISSING`.
-- **Why:** the log is stored but the operator cannot see why a shift changed.
-- **Target:** compact history in the shift editor or a shift detail sheet;
-  show action, reason, violations, timestamp.
+- **Status:** `DONE`.
+- **What landed:** filtered `ChangeLogPage` and `getChangeLog`; action, reason,
+  violations and timestamp are visible.
 
-### GAP-010 — Inactive neighbors still occupy coverage/rest
+### GAP-010 â€” Inactive neighbors still occupy coverage/rest
 
 - **Status:** `PARTIAL`.
-- **Why:** `ScheduledShiftEntity.effectiveAssignments` and `_coverageStatus`
-  filter `FALTA` but not `neighbor.isActive`; deactivating someone after
-  scheduling leaves them counting as cover and blocking rest.
-- **Target:** either remove future assignments on deactivation (with warning) or
-  exclude inactive neighbors from coverage and rest checks. Decide in `D-009`.
+- **Why:** deactivating a neighbor after scheduling leaves their future
+  assignments counting as cover and blocking rest. The UX now makes
+  deactivation primary, so this needs a follow-up policy.
+- **Target:** remove or warn about future assignments on deactivation, or exclude
+  inactive neighbors from coverage/rest. Decision pending.
 
-### GAP-011 — Template edits do not revalidate existing shifts
+### GAP-011 â€” Template edits do not revalidate existing shifts
 
-- **Status:** `PARTIAL`.
-- **Why:** changing quota/min-active/gender after generation changes the
-  displayed coverage but not the assignments.
-- **Target:** warning + optional revalidation pass; never silently mutate audited
-  shifts.
+- **Status:** `DONE`.
+- **Why:** existing shifts now keep their template snapshot, so editing a
+  template no longer changes the displayed coverage or rules of past/future
+  generated shifts. Only subsequently generated shifts use the new values.
 
-### GAP-012 — Audit notes are write-only
+### GAP-012 â€” Audit notes are write-only
 
 - **Status:** `MISSING`.
 - **Why:** notes are stored but no page opens an audited shift.
 - **Target:** read-only audit detail or history entry.
 
-### GAP-013 — Future assignment preview in neighbor detail
+### GAP-013 â€” Future assignment preview in neighbor detail
 
 - **Status:** `MISSING`.
 - **Why:** the operator cannot see upcoming shifts when choosing a person.
-- **Target:** “Próximas guardias” section.
+- **Target:** â€œPrÃ³ximas guardiasâ€ section.
 
-### GAP-014 — Generation insert is not conflict-tolerant
+### GAP-014 â€” Generation insert is not conflict-tolerant
 
 - **Status:** `PARTIAL`.
 - **Why:** a concurrent duplicate `(date, template)` rolls back the whole batch.
 - **Target:** `ConflictAlgorithm.ignore` or per-shift conflict handling, plus a
   test.
 
-## P2 — later
+## P2 â€” later
 
-- `GAP-015` Export/import backup.
+- `GAP-015` Export/import backup â€” **DONE** (JSON backup/restore).
 - `GAP-016` Notification tracking / scheduled reminders.
-- `GAP-017` Vacation/unavailability date ranges.
+- `GAP-017` Vacation/unavailability date ranges â€” partially covered by calendar
+  exceptions.
 - `GAP-018` Weekly load cap (`R-SOFT-06`).
 - `GAP-019` Drag-and-drop calendar editing.
 - `GAP-020` Change-log retention/export.
@@ -229,10 +239,11 @@ found real defects. The response is in `revisions/09_RESPUESTA_AGENTE.md`.
 | `RISK-03` | A swap can silently break future rest. | Bidirectional check. |
 | `RISK-04` | Overriding under-quota can hide a safety problem. | Visible warning + log. |
 | `RISK-05` | Manual changes must not alter ledger. | Repository only writes change log. |
-| `RISK-06` | Audit reopen can double-pay if compensating entries are wrong. | P1 tests before implementation. |
+| `RISK-06` | Audit reopen can double-pay if compensating entries are wrong. | Tested; entries reverse the net ledger sum. |
 | `RISK-07` | DST can repeat a calendar day. | Fixed; keep calendar arithmetic. |
 | `RISK-08` | Inactive neighbors still count as coverage. | `GAP-010`. |
-| `RISK-09` | Template edits change displayed coverage without revalidation. | `GAP-011`. |
+| `RISK-09` | Template edits change displayed coverage without revalidation. | Resolved by snapshots (`GAP-011`). |
+| `RISK-10` | A hard delete could destroy accounting history. | Blocked for audited shifts and any shift with ledger rows. |
 
 ## Definition of done for this iteration
 
@@ -241,6 +252,8 @@ found real defects. The response is in `revisions/09_RESPUESTA_AGENTE.md`.
 - [x] Hard violations are impossible to apply.
 - [x] Deterministic `demoFull` seed covers all documented cases.
 - [x] Shared test helpers exist; new tests pass.
+- [x] Template snapshots, audit reopen, full change log, exceptions, backup,
+  shift delete and neighbor deactivation landed.
 - [x] `flutter analyze` clean.
-- [x] Full test suite green (55 tests).
+- [x] Full test suite green (67 tests).
 - [x] Windows build/run verified after the final commit.

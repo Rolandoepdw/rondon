@@ -14,6 +14,7 @@ import 'package:rondon/features/shifts/domain/entities/assignment_change.dart';
 import 'package:rondon/features/shifts/domain/entities/scheduled_shift.dart';
 import 'package:rondon/features/shifts/presentation/cubit/shift_editor_cubit.dart';
 import 'package:rondon/features/shifts/presentation/cubit/shifts_cubit.dart';
+import 'package:rondon/features/shifts/presentation/pages/change_log_page.dart';
 import 'package:rondon/injection_container.dart';
 
 enum _EditorMode { menu, swapTargets, moveTargets, neighbors, preview }
@@ -187,16 +188,27 @@ class _ShiftEditorViewState extends State<_ShiftEditorView> {
       children: [
         _ShiftSummary(shift: widget.shift),
         const SizedBox(height: AppSizes.md),
-        if (audited)
+        if (audited) ...[
           const _InfoCard(
             icon: Icons.lock_outline,
             color: AppColors.warning,
             title: 'Turno auditado',
             message:
-                'Reabre la auditoría antes de cambiar asignaciones. '
-                'La reapertura con reversión contable llegará en la siguiente iteración.',
-          )
-        else ...[
+                'La asistencia ya está cerrada. Reabre la auditoría para '
+                'corregirla: los puntos se revierten con un asiento '
+                'compensatorio y queda constancia del motivo.',
+          ),
+          const SizedBox(height: AppSizes.md),
+          SizedBox(
+            width: double.infinity,
+            child: AppButton.secondary(
+              label: 'Reabrir auditoría',
+              icon: Icons.lock_open_outlined,
+              onPressed: state.applying ? null : () => _promptReopen(context),
+            ),
+          ),
+          const SizedBox(height: AppSizes.md),
+        ] else ...[
           SizedBox(
             width: double.infinity,
             child: AppButton.primary(
@@ -230,6 +242,32 @@ class _ShiftEditorViewState extends State<_ShiftEditorView> {
             ),
             const SizedBox(height: AppSizes.sm),
           ],
+        const SizedBox(height: AppSizes.lg),
+        const Divider(),
+        Wrap(
+          spacing: AppSizes.sm,
+          runSpacing: AppSizes.sm,
+          children: [
+            AppButton.tertiary(
+              label: 'Ver historial del turno',
+              icon: Icons.history,
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) =>
+                      ChangeLogPage(initialShiftId: widget.shift.id),
+                ),
+              ),
+            ),
+            if (!audited)
+              AppButton.tertiary(
+                label: 'Eliminar turno',
+                icon: Icons.delete_outline,
+                onPressed: state.applying
+                    ? null
+                    : () => _confirmDelete(context),
+              ),
+          ],
+        ),
       ],
     );
   }
@@ -468,6 +506,86 @@ class _ShiftEditorViewState extends State<_ShiftEditorView> {
                     : () => _apply(request, soft.isNotEmpty),
               ),
           ],
+        ),
+      ],
+    );
+  }
+
+  Future<void> _promptReopen(BuildContext context) async {
+    final controller = TextEditingController();
+    await context.showThemedDialog(
+      title: const Text('Reabrir auditoría'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Los puntos de esta noche se revertirán con un asiento '
+            'compensatorio. Después podrás auditar la asistencia otra vez.',
+            style: context.textTheme.bodySmall,
+          ),
+          const SizedBox(height: AppSizes.md),
+          TextField(
+            controller: controller,
+            minLines: 2,
+            maxLines: 4,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Motivo de la reapertura',
+              hintText: 'Ej: se marcó una falta por error...',
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        AppButton.tertiary(
+          label: 'Cancelar',
+          onPressed: () => Navigator.pop(context),
+        ),
+        AppButton.danger(
+          label: 'Reabrir',
+          onPressed: () {
+            final reason = controller.text.trim();
+            if (reason.isEmpty) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Escribe el motivo de la reapertura.'),
+                ),
+              );
+              return;
+            }
+            Navigator.pop(context);
+            context.read<ShiftEditorCubit>().reopenAudit(
+              widget.shift.id,
+              reason,
+            );
+          },
+        ),
+      ],
+    );
+    controller.dispose();
+  }
+
+  void _confirmDelete(BuildContext context) {
+    context.showThemedDialog(
+      title: const Text('Eliminar turno'),
+      content: Text(
+        'Se eliminará el turno del '
+        '${DateFormat("d 'de' MMMM", 'es_ES').format(widget.shift.date)} y '
+        'sus asignaciones. Los turnos auditados o con movimientos de puntos '
+        'no se pueden eliminar.',
+      ),
+      actions: [
+        AppButton.tertiary(
+          label: 'Cancelar',
+          onPressed: () => Navigator.pop(context),
+        ),
+        AppButton.danger(
+          label: 'Eliminar',
+          onPressed: () {
+            Navigator.pop(context);
+            context.read<ShiftEditorCubit>().deleteShift(widget.shift.id);
+          },
         ),
       ],
     );

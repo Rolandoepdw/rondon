@@ -220,6 +220,12 @@ class ScheduledShiftEntity extends Equatable {
       'id': id,
       'date': date.toIso8601String().split('T')[0],
       'shift_template_id': shiftTemplateId,
+      'template_name': template?.name,
+      'start_time': template?.startTime,
+      'end_time': template?.endTime,
+      'target_quota': template?.targetQuota,
+      'min_active_profiles': template?.minActiveProfiles,
+      'allowed_gender': template?.allowedGender.value,
       'status': status.value,
       'notes': notes,
     };

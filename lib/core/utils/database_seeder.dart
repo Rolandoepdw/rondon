@@ -46,6 +46,7 @@ class DatabaseSeeder {
 
   static Future<void> _clearTables(Transaction txn) async {
     await txn.delete('schedule_change_log');
+    await txn.delete('schedule_exceptions');
     await txn.delete('balance_ledger_records');
     await txn.delete('shift_assignments');
     await txn.delete('scheduled_shifts');
@@ -923,6 +924,12 @@ class DatabaseSeeder {
       'id': shiftId,
       'date': date,
       'shift_template_id': spec.templateId,
+      'template_name': template.name,
+      'start_time': template.start,
+      'end_time': template.end,
+      'target_quota': template.quota,
+      'min_active_profiles': template.minActive,
+      'allowed_gender': template.policy.value,
       'status': status,
     });
 

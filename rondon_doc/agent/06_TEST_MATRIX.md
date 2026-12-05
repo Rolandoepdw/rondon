@@ -1,4 +1,4 @@
-# 06 — Test Matrix and Tooling
+# 06 â€” Test Matrix and Tooling
 
 ## Commands
 
@@ -21,13 +21,23 @@ SQLite file.
 | `T-SEED-02..08` | `test/integration/database_seeder_integration_test.dart` | deterministic `demoFull`, edge scenarios, empty reset |
 | `T-UI-01` | `test/widget/shift_editor_flow_test.dart` | editor opens, actions visible, swap picker reachable, no overflow |
 | `T-SUPPORT-01` | `test/support/*` | DB harness with temp path, fixtures, result helpers, scenario loader |
-| `T-AUD-02` | `test/integration/audit_regression_integration_test.dart` | partial audit, early audit, absence→present compensation |
+| `T-AUD-02` | `test/integration/audit_regression_integration_test.dart` | partial audit, early audit, absenceâ†’present compensation |
 | `T-LEDGER-02` | `test/integration/ledger_regression_integration_test.dart` | edit without balance overwrite, ledger update trigger |
 | `T-STATE-01` | `test/features/shifts/presentation/shifts_state_test.dart` | `replacementShiftId` + clearing candidates |
 | `T-DB-02` | `test/database/app_database_path_test.dart` | desktop DB path is outside `.dart_tool` |
 | `T-SEED-09` | `test/integration/database_seeder_integration_test.dart` | seed status matches derived coverage |
+| `T-V6-01` | `test/integration/v6_product_decisions_integration_test.dart` | template snapshot survives template edit |
+| `T-V6-02` | `test/integration/v6_product_decisions_integration_test.dart` | audit reopen reverses ledger, resets flags, logs and re-audits |
+| `T-V6-03` | `test/integration/v6_product_decisions_integration_test.dart` | reopen requires reason and audited status |
+| `T-V6-04` | `test/integration/v6_product_decisions_integration_test.dart` | shift delete blocked by audit/ledger, allowed otherwise |
+| `T-V6-05` | `test/integration/v6_product_decisions_integration_test.dart` | change log filters by shift/neighbor/action/date/text |
+| `T-V6-06` | `test/integration/v6_product_decisions_integration_test.dart` | calendar exception keeps the planner out of that night |
+| `T-V6-07` | `test/integration/v6_product_decisions_integration_test.dart` | JSON backup restores everything and is idempotent |
+| `T-V6-08` | `test/database/v6_migration_test.dart` | v5 data migrates to v6 snapshots/exceptions and rest normalizes |
+| `T-V6-09` | `test/widget/product_pages_test.dart` | change log page renders entries and filters |
+| `T-V6-10` | `test/widget/product_pages_test.dart` | exceptions page empty state and add dialog |
 
-Current suite: **55 tests**, `flutter analyze` clean.
+Current suite: **67 tests**, `flutter analyze` clean.
 
 ## Test layers
 
@@ -104,7 +114,7 @@ Current suite: **55 tests**, `flutter analyze` clean.
 
 | ID | Case | Expected |
 | :--- | :--- | :--- |
-| `T-UI-01` | Open “Ajustar turno” from Today. | Sheet renders; no exception. |
+| `T-UI-01` | Open â€œAjustar turnoâ€ from Today. | Sheet renders; no exception. |
 | `T-UI-02` | Swap flow preview with soft warning. | Warning visible; reason field required. |
 | `T-UI-03` | Swap flow hard violation. | Apply disabled. |
 | `T-UI-04` | Add/remove actions update the shift. | Counts change; no overflow. |
@@ -130,5 +140,5 @@ harness.
 - Every `T-SWAP-*`, `T-EDIT-*`, `T-OVR-*`, `T-LOG-*` has an automated test.
 - Seed scenarios are deterministic and asserted.
 - `flutter analyze` clean.
-- Full suite green, including the existing 55 tests.
+- Full suite green, including the existing tests.
 - Manual Windows run of the swap flow succeeds.

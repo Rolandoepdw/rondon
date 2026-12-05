@@ -36,6 +36,7 @@ abstract class INeighborRepository {
   Future<Either<Failure, NeighborEntity?>> getNeighborById(String id);
   Future<Either<Failure, void>> createNeighbor(NeighborEntity neighbor);
   Future<Either<Failure, void>> updateNeighbor(NeighborEntity neighbor);
+  Future<Either<Failure, void>> setNeighborActive(String id, bool isActive);
   Future<Either<Failure, void>> deleteNeighbor(String id);
   Future<Either<Failure, void>> updateBalance({
     required String neighborId,

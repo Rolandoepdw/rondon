@@ -9,7 +9,9 @@ import 'package:rondon/features/neighbors/domain/repositories/base_squad_reposit
 import 'package:rondon/features/neighbors/domain/repositories/neighbor_repository.dart';
 import 'package:rondon/features/settings/domain/repositories/settings_repository.dart';
 import 'package:rondon/features/shifts/domain/entities/scheduled_shift.dart';
+import 'package:rondon/features/shifts/domain/entities/schedule_exception.dart';
 import 'package:rondon/features/shifts/domain/entities/shift_template.dart';
+import 'package:rondon/features/shifts/domain/repositories/schedule_exception_repository.dart';
 import 'package:rondon/features/shifts/domain/repositories/shift_repository.dart';
 import 'package:rondon/features/shifts/domain/repositories/shift_template_repository.dart';
 import 'package:rondon/features/shifts/domain/services/schedule_planner.dart';
@@ -20,6 +22,7 @@ class GenerateCycleSchedule implements UseCase<void, GenerateParams> {
   final IShiftTemplateRepository templateRepository;
   final IShiftRepository shiftRepository;
   final ISettingsRepository settingsRepository;
+  final IScheduleExceptionRepository? exceptionRepository;
   final SchedulePlanner planner;
 
   GenerateCycleSchedule({
@@ -28,6 +31,7 @@ class GenerateCycleSchedule implements UseCase<void, GenerateParams> {
     required this.templateRepository,
     required this.shiftRepository,
     required this.settingsRepository,
+    this.exceptionRepository,
     SchedulePlanner? planner,
   }) : planner = planner ?? SchedulePlanner();
 
@@ -95,36 +99,60 @@ class GenerateCycleSchedule implements UseCase<void, GenerateParams> {
       windowEnd,
     );
 
+    final exceptionEither = exceptionRepository == null
+        ? const Right<Failure, List<ScheduleExceptionEntity>>([])
+        : await exceptionRepository!.getExceptions(start, end);
+
     return existingEither.fold((failure) => Left(failure), (
       existingShifts,
     ) async {
-      final existingKeys = <String>{};
-      final workDates = <String, List<DateTime>>{};
+      return exceptionEither.fold((failure) => Left(failure), (
+        exceptions,
+      ) async {
+        final existingKeys = <String>{};
+        final workDates = <String, List<DateTime>>{};
 
-      for (final shift in existingShifts) {
-        final shiftDate = _dateOnly(shift.date);
-        if (!shiftDate.isBefore(start) && !shiftDate.isAfter(end)) {
-          existingKeys.add(_shiftKey(shiftDate, shift.shiftTemplateId));
+        for (final shift in existingShifts) {
+          final shiftDate = _dateOnly(shift.date);
+          if (!shiftDate.isBefore(start) && !shiftDate.isAfter(end)) {
+            existingKeys.add(_shiftKey(shiftDate, shift.shiftTemplateId));
+          }
+          for (final assignment in shift.assignments) {
+            if (assignment.attendanceStatus == AttendanceStatus.falta) continue;
+            workDates
+                .putIfAbsent(assignment.neighborId, () => [])
+                .add(shiftDate);
+          }
         }
-        for (final assignment in shift.assignments) {
-          if (assignment.attendanceStatus == AttendanceStatus.falta) continue;
-          workDates.putIfAbsent(assignment.neighborId, () => []).add(shiftDate);
+
+        final excludedKeys = <String>{};
+        for (final exception in exceptions) {
+          final date = _dateOnly(exception.date);
+          if (date.isBefore(start) || date.isAfter(end)) continue;
+          if (exception.appliesToAllTemplates) {
+            for (final template in templates) {
+              excludedKeys.add(_shiftKey(date, template.id));
+            }
+          } else {
+            excludedKeys.add(_shiftKey(date, exception.shiftTemplateId!));
+          }
         }
-      }
 
-      final generated = planner.plan(
-        startDate: start,
-        endDate: end,
-        templates: templates,
-        squads: squads,
-        neighbors: neighbors,
-        minDaysBetweenShifts: minDays,
-        existingShiftKeys: existingKeys,
-        existingWorkDates: workDates,
-      );
+        final generated = planner.plan(
+          startDate: start,
+          endDate: end,
+          templates: templates,
+          squads: squads,
+          neighbors: neighbors,
+          minDaysBetweenShifts: minDays,
+          existingShiftKeys: existingKeys,
+          existingWorkDates: workDates,
+          excludedShiftKeys: excludedKeys,
+        );
 
-      if (generated.isEmpty) return const Right(null);
-      return shiftRepository.saveGeneratedShifts(generated);
+        if (generated.isEmpty) return const Right(null);
+        return shiftRepository.saveGeneratedShifts(generated);
+      });
     });
   }
 

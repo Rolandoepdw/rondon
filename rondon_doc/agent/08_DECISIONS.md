@@ -45,11 +45,14 @@
 
 ### D-005 — Audit is terminal, corrections are compensating
 
-- **Status:** accepted; reopen is `P1`.
+- **Status:** accepted and implemented.
 - **Decision:** Do not edit or delete ledger rows. Reopening an audit inserts
-  compensating `AJUSTE_MANUAL_ADMIN` entries and resets the impact flags.
+  compensating `AJUSTE_MANUAL_ADMIN` entries, resets `balance_impacted` and
+  attendance to `PENDIENTE`, logs `REOPEN_AUDIT` with the reason and returns the
+  shift to coverage status so it can be audited again.
 - **Why:** The ledger must remain auditable.
-- **Consequences:** `WF-AUDIT-02` needs its own tests before implementation.
+- **Consequences:** `IShiftRepository.reopenShiftAudit`; UI entry point in the
+  shift editor; tests prove double reversal and re-audit.
 
 ### D-006 — Swapping substitutes is blocked for now
 
@@ -147,14 +150,18 @@
 - **Why:** The setting previously changed the message but not the decision.
 - **Consequences:** Tests cover `allow 0/1` and add-to-deficit.
 
-### D-017 — Immutable history and interval overlap are P1 model changes
+### D-017 — Immutable history and interval overlap
 
-- **Status:** deferred.
-- **Decision:** R-08 (template snapshot) and R-11 (hourly interval overlap)
-  require a schema/model decision and are not patched in this pass.
-- **Why:** Adding snapshot columns or a time-interval model changes the data
-  contract and needs migration tests.
-- **Consequences:** Recorded in `05_GAP_ANALYSIS.md`; do not treat as fixed.
+- **Status:** snapshot accepted and implemented; interval overlap rejected.
+- **Decision:** Each `scheduled_shifts` row freezes `template_name`, `start_time`,
+  `end_time`, `target_quota`, `min_active_profiles` and `allowed_gender`.
+  Template edits affect only future shifts. Hourly interval overlap is not
+  modelled: `minDays = 0` is forbidden (`D-020`), so two shifts cannot start on
+  the same date for the same person.
+- **Why:** History must not be reinterpreted, while the current product does not
+  need an interval scheduler.
+- **Consequences:** Schema v6 columns; `_templateForShift` reads the snapshot;
+  `SchedulePlanner` and the seeder write it.
 
 ### D-018 — `add` over-quota is soft; `move` to a full shift is hard
 
@@ -165,16 +172,88 @@
   `move` is “put this person in the empty slot”.
 - **Consequences:** Documented; not an inconsistency.
 
-## Open questions for the operator
+### D-019 — Template snapshot per shift
 
-1. **Template history:** should editing a template affect only future shifts
-   (snapshot/versions) or should the operator accept that history is
-   reinterpreted? Current code reinterprets; `D-017` defers the fix.
-2. **Audit reopen:** is reopening an audited shift required in the next
-   iteration? Current code is terminal; `GAP-025` proposes compensating entries.
-3. **Interval rest:** should `minDays = 0` be allowed at all? If yes, we need
-   hourly overlap checks (`GAP-024`).
-4. **Change log visibility:** full history screen or compact last-changes section
-   in the shift editor? `GAP-030`.
-5. **Product scope:** holidays/no-patrol nights, backup/export and hard delete of
-   shifts remain outside the current slice.
+- **Status:** accepted and implemented.
+- **Decision:** A shift stores its own copy of the template fields. Editing a
+  template never changes existing shifts.
+- **Why:** Historical coverage, quotas and times must remain what the operator
+  decided that night.
+- **Consequences:** Migration v6 backfills snapshots from the template table.
+
+### D-020 — Minimum rest is one day
+
+- **Status:** accepted and implemented.
+- **Decision:** `min_days_between_shifts >= 1`. Zero is rejected by the
+  repository and the settings UI; legacy zero values are normalized to one.
+- **Why:** A person cannot cover two shifts on the same date.
+- **Consequences:** No hourly interval model is needed.
+
+### D-021 — Full change-log history screen
+
+- **Status:** accepted and implemented.
+- **Decision:** Read-only history screen with filters by shift, neighbor, action,
+  date range and free text (reason, neighbor or template).
+- **Why:** The log was write-only and could not be audited by the operator.
+- **Consequences:** `getChangeLog` joins display names; entry points in Settings
+  and in each shift editor.
+
+### D-022 — Calendar exceptions
+
+- **Status:** accepted and implemented (`P1` first slice).
+- **Decision:** `schedule_exceptions` excludes a date for all templates or for a
+  single template. The planner skips those `(date, template)` keys.
+- **Why:** Holidays, weather or local events must be representable without
+  deleting shifts or faking absences.
+- **Consequences:** Settings → “Noches sin ronda”; duplicate date/scope rejected.
+
+### D-023 — JSON backup and restore
+
+- **Status:** accepted and implemented.
+- **Decision:** Export every application table to a versioned JSON snapshot in
+  `<database dir>/backups`. Restore validates the envelope and replaces all data
+  inside one transaction. Balances are rebuilt from the ledger.
+- **Why:** The operator needs a recoverable copy before destructive operations.
+- **Consequences:** Idempotent restore; invalid or newer files are rejected.
+
+### D-024 — Hard delete of a shift only without history
+
+- **Status:** accepted and implemented.
+- **Decision:** A non-audited shift with no ledger movements can be deleted;
+  assignments and its change-log rows cascade. Audited shifts or shifts with
+  points are rejected.
+- **Why:** Deleting accounting history would make balances unexplainable.
+- **Consequences:** Editor action “Eliminar turno”; backup exists before the UI
+  exposes it.
+
+### D-025 — Neighbor removal is “Dar de baja”
+
+- **Status:** accepted and implemented.
+- **Decision:** The primary action sets `is_active = 0`; reactivation sets it back
+  to 1. Hard delete stays in the repository but is not exposed.
+- **Why:** History and balances must survive a neighbor leaving the roster.
+- **Consequences:** Detail page icon and confirmation adapt to the current state.
+
+### D-026 — Notifications and `EN_CURSO` remain deferred
+
+- **Status:** deferred to the next iteration.
+- **Decision:** Do not claim a real reminder scheduler yet. The app only stores
+  preferred times. A future iteration must add platform permissions, timezone
+  scheduling, persistence across restarts, tap routing and tests.
+- **Why:** This is a platform integration, not a core scheduling rule.
+- **Consequences:** `EN_CURSO` stays unused until a real open/close lifecycle
+  exists.
+
+## Resolved questions
+
+1. Template history: snapshot per shift (`D-019`).
+2. Audit reopen: implemented with compensations (`D-005`).
+3. Interval rest: `minDays = 0` forbidden; no hourly model (`D-020`).
+4. Change log visibility: full filtered screen (`D-021`).
+5. Product scope: exceptions, backup, shift delete and neighbor deactivation are
+   implemented (`D-022`..`D-025`).
+
+## Open questions
+
+1. Notifications / `EN_CURSO`: choose the platform scope and whether reminders
+   must fire with the app closed. Deferred by `D-026`.

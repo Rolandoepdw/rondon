@@ -346,11 +346,11 @@ class _CalendarPageState extends State<CalendarPage> {
                       : null,
                   onAdjust:
                       shift.status == ShiftStatus.auditado ||
-                          _isPast(shift.date)
-                      ? null
-                      : () => context.showThemedBottomSheet(
+                          !_isPast(shift.date)
+                      ? () => context.showThemedBottomSheet(
                           child: ShiftEditorSheet(shift: shift),
-                        ),
+                        )
+                      : null,
                 ),
               ),
             ),

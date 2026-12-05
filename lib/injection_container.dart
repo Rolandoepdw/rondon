@@ -9,6 +9,8 @@ import 'package:rondon/features/shifts/data/repositories/shift_repository_impl.d
 import 'package:rondon/features/shifts/domain/repositories/shift_repository.dart';
 import 'package:rondon/features/shifts/data/repositories/shift_template_repository_impl.dart';
 import 'package:rondon/features/shifts/domain/repositories/shift_template_repository.dart';
+import 'package:rondon/features/shifts/data/repositories/schedule_exception_repository_impl.dart';
+import 'package:rondon/features/shifts/domain/repositories/schedule_exception_repository.dart';
 
 import 'package:rondon/features/settings/data/repositories/settings_repository_impl.dart';
 import 'package:rondon/features/settings/domain/repositories/settings_repository.dart';
@@ -27,6 +29,7 @@ import 'package:rondon/features/shifts/domain/usecases/execute_substitution.dart
 import 'package:rondon/features/messaging/domain/usecases/build_reminder_message.dart';
 import 'package:rondon/core/services/whatsapp_service.dart';
 import 'package:rondon/core/services/notification_service.dart';
+import 'package:rondon/core/services/backup_service.dart';
 
 final sl = GetIt.instance;
 
@@ -35,6 +38,7 @@ Future<void> init() async {
   sl.registerLazySingleton(() => BuildReminderMessage());
   sl.registerLazySingleton(() => WhatsAppService());
   sl.registerLazySingleton(() => NotificationService());
+  sl.registerLazySingleton(() => BackupService(appDatabase: sl()));
 
   //! Presentation / Cubits
   sl.registerFactory(
@@ -66,6 +70,9 @@ Future<void> init() async {
   sl.registerLazySingleton<IShiftTemplateRepository>(
     () => ShiftTemplateRepositoryImpl(appDatabase: sl()),
   );
+  sl.registerLazySingleton<IScheduleExceptionRepository>(
+    () => ScheduleExceptionRepositoryImpl(appDatabase: sl()),
+  );
   sl.registerLazySingleton<ISettingsRepository>(
     () => SettingsRepositoryImpl(appDatabase: sl()),
   );
@@ -85,6 +92,7 @@ Future<void> init() async {
       templateRepository: sl(),
       shiftRepository: sl(),
       settingsRepository: sl(),
+      exceptionRepository: sl(),
     ),
   );
   sl.registerLazySingleton(() => AuditShiftAttendance(sl()));

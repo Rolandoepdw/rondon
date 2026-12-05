@@ -69,9 +69,14 @@ class _NeighborDetailPageState extends State<NeighborDetailPage> {
                 tooltip: 'Editar',
               ),
               IconButton(
-                icon: const Icon(Icons.delete_outline, color: AppColors.error),
-                onPressed: () => _showDeleteConfirmation(context, neighbor),
-                tooltip: 'Eliminar',
+                icon: Icon(
+                  neighbor.isActive
+                      ? Icons.person_off_outlined
+                      : Icons.person_add_alt_1_outlined,
+                  color: neighbor.isActive ? AppColors.error : null,
+                ),
+                onPressed: () => _showActiveConfirmation(context, neighbor),
+                tooltip: neighbor.isActive ? 'Dar de baja' : 'Reactivar',
               ),
             ],
           ),
@@ -100,21 +105,30 @@ class _NeighborDetailPageState extends State<NeighborDetailPage> {
     );
   }
 
-  void _showDeleteConfirmation(BuildContext context, NeighborEntity neighbor) {
+  void _showActiveConfirmation(BuildContext context, NeighborEntity neighbor) {
+    final deactivating = neighbor.isActive;
     context.showThemedDialog(
-      title: const Text('Confirmar eliminación'),
+      title: Text(deactivating ? 'Dar de baja' : 'Reactivar vecino'),
       content: Text(
-        '¿Estás seguro de que deseas eliminar a ${neighbor.fullName}? Esta acción no se puede deshacer.',
+        deactivating
+            ? '¿Dar de baja a ${neighbor.fullName}? Dejará de recibir turnos, '
+                  'pero su historial, su saldo y sus auditorías se conservan. '
+                  'Puedes reactivarlo cuando quieras.'
+            : '¿Reactivar a ${neighbor.fullName}? Volverá a entrar en los '
+                  'repartos de guardia.',
       ),
       actions: [
         AppButton.tertiary(
           label: 'CANCELAR',
           onPressed: () => Navigator.pop(context),
         ),
-        AppButton.danger(
-          label: 'ELIMINAR',
+        AppButton.primary(
+          label: deactivating ? 'DAR DE BAJA' : 'REACTIVAR',
           onPressed: () {
-            context.read<NeighborsCubit>().removeNeighbor(neighbor.id);
+            context.read<NeighborsCubit>().setActive(
+              neighbor.id,
+              !deactivating,
+            );
             Navigator.pop(context);
           },
         ),

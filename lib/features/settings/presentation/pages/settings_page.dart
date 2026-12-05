@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:intl/intl.dart';
 
 import 'package:rondon/core/theme/app_colors.dart';
 import 'package:rondon/core/theme/app_sizes.dart';
 import 'package:rondon/core/theme/theme_context_ext.dart';
+import 'package:rondon/core/services/backup_service.dart';
 import 'package:rondon/core/utils/database_seeder.dart';
 import 'package:rondon/core/utils/seed_scenario.dart';
 import 'package:rondon/core/widgets/app_button.dart';
@@ -15,6 +17,8 @@ import 'package:rondon/features/neighbors/presentation/cubit/neighbors_cubit.dar
 import 'package:rondon/features/settings/domain/repositories/settings_repository.dart';
 import 'package:rondon/features/shifts/presentation/cubit/shift_templates_cubit.dart';
 import 'package:rondon/features/shifts/presentation/cubit/shifts_cubit.dart';
+import 'package:rondon/features/shifts/presentation/pages/change_log_page.dart';
+import 'package:rondon/features/shifts/presentation/pages/schedule_exceptions_page.dart';
 import 'package:rondon/injection_container.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -139,8 +143,41 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
                 const SizedBox(height: AppSizes.lg),
                 _Section(
+                  title: 'Planificación e historial',
+                  description: 'Excepciones del calendario y trazabilidad de cada cambio manual.',
+                  children: [
+                    _SettingRow(
+                      icon: Icons.event_busy_outlined,
+                      title: 'Noches sin ronda',
+                      value: 'Excepciones',
+                      subtitle: 'Festivos o fechas en las que no se debe planificar guardia.',
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const ScheduleExceptionsPage(),
+                        ),
+                      ),
+                    ),
+                    const Divider(),
+                    _SettingRow(
+                      icon: Icons.history_outlined,
+                      title: 'Historial de cambios',
+                      value: 'Trazabilidad',
+                      subtitle:
+                          'Quién entró, salió o se movió, con fecha y motivo.',
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const ChangeLogPage(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSizes.lg),
+                _Section(
                   title: 'Datos locales',
-                  description: 'Todo se guarda en este dispositivo. Puedes sembrar un barrio de prueba o vaciar la base.',
+                  description: 'Todo se guarda en este dispositivo. Puedes sembrar un barrio de prueba, crear una copia o vaciar la base.',
                   children: [
                     _SettingRow(
                       icon: Icons.dataset_outlined,
@@ -148,6 +185,22 @@ class _SettingsPageState extends State<SettingsPage> {
                       value: 'Demo',
                       subtitle: 'Datos deterministas para probar turnos, déficit, género, auditoría e intercambios.',
                       onTap: () => _showScenarioPicker(context),
+                    ),
+                    const Divider(),
+                    _SettingRow(
+                      icon: Icons.backup_outlined,
+                      title: 'Crear copia de seguridad',
+                      value: 'JSON',
+                      subtitle: 'Guarda vecinos, turnos, auditorías e historial en un archivo validado.',
+                      onTap: _createBackup,
+                    ),
+                    const Divider(),
+                    _SettingRow(
+                      icon: Icons.restore_outlined,
+                      title: 'Restaurar copia',
+                      value: 'JSON',
+                      subtitle: 'Reemplaza los datos actuales por una copia anterior.',
+                      onTap: _showRestorePicker,
                     ),
                     const Divider(),
                     _SettingRow(
@@ -159,7 +212,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       onTap: () => _confirmAction(
                         context,
                         'Vaciar base de datos',
-                        'Esta acción elimina todos los vecinos, turnos e historial. No se puede deshacer.',
+                        'Esta acción elimina todos los vecinos, turnos e historial. No se puede deshacer. Crea una copia antes si quieres conservarlo.',
                         () => DatabaseSeeder.clearDatabase(),
                       ),
                     ),
@@ -169,7 +222,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 Center(
                   child: Column(
                     children: [
-                      Text('Rondón 1.1', style: context.textTheme.bodySmall),
+                      Text('Rondón 1.2', style: context.textTheme.bodySmall),
                       const SizedBox(height: 2),
                       Text(
                         'Guardia vecinal, datos en tu dispositivo.',
@@ -186,6 +239,129 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ),
     );
+  }
+
+  Future<void> _createBackup() async {
+    final result = await sl<BackupService>().createBackup();
+    if (!mounted) return;
+    result.fold((failure) => _showWriteError(failure.message), (info) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Copia creada: ${info.fileName}'),
+          action: SnackBarAction(
+            label: 'Ver carpeta',
+            onPressed: () => _showWriteError('Archivo: ${info.path}'),
+          ),
+        ),
+      );
+    });
+  }
+
+  Future<void> _showRestorePicker() async {
+    final result = await sl<BackupService>().listBackups();
+    if (!mounted) return;
+    final backups = result.getOrElse(() => const <BackupFileInfo>[]);
+    if (backups.isEmpty) {
+      _showWriteError('No hay copias de seguridad guardadas.');
+      return;
+    }
+
+    context.showThemedBottomSheet(
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSizes.lg,
+            AppSizes.md,
+            AppSizes.lg,
+            AppSizes.lg,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Restaurar copia', style: context.textTheme.titleLarge),
+              const SizedBox(height: AppSizes.xs),
+              Text(
+                'La copia reemplaza todos los datos actuales. '
+                'La operación es transaccional: si falla, no cambia nada.',
+                style: context.textTheme.bodySmall,
+              ),
+              const SizedBox(height: AppSizes.md),
+              Flexible(
+                child: SizedBox(
+                  height: MediaQuery.sizeOf(context).height * 0.5,
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: backups.length,
+                    separatorBuilder: (_, _) => const Divider(),
+                    itemBuilder: (context, index) {
+                      final backup = backups[index];
+                      return ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.description_outlined),
+                        title: Text(backup.fileName),
+                        subtitle: Text(
+                          '${DateFormat("d MMM yyyy · HH:mm", 'es_ES').format(backup.createdAt)}'
+                          ' · ${_formatBytes(backup.sizeBytes)}',
+                        ),
+                        trailing: const Icon(Icons.restore),
+                        onTap: () {
+                          Navigator.pop(context);
+                          _confirmRestore(backup);
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _confirmRestore(BackupFileInfo backup) {
+    final messenger = ScaffoldMessenger.of(context);
+    context.showThemedDialog(
+      title: const Text('Restaurar copia'),
+      content: Text(
+        'Se reemplazarán todos los datos actuales por "${backup.fileName}". '
+        'Crea una copia del estado actual si quieres poder volver atrás.',
+      ),
+      actions: [
+        AppButton.tertiary(
+          label: 'Cancelar',
+          onPressed: () => Navigator.pop(context),
+        ),
+        AppButton.danger(
+          label: 'Restaurar',
+          onPressed: () async {
+            Navigator.pop(context);
+            final result = await sl<BackupService>().restoreBackup(backup.path);
+            if (!mounted) return;
+            result.fold(
+              (failure) => messenger.showSnackBar(
+                SnackBar(content: Text(failure.message)),
+              ),
+              (_) async {
+                await _refreshAllCubits();
+                messenger.showSnackBar(
+                  const SnackBar(content: Text('Copia restaurada.')),
+                );
+              },
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  String _formatBytes(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
   Future<void> _refreshAllCubits() async {
@@ -227,10 +403,13 @@ class _SettingsPageState extends State<SettingsPage> {
           label: 'Guardar',
           onPressed: () async {
             final value = int.tryParse(controller.text);
-            if (value == null || value < 0 || value > 30) {
+            if (value == null || value < 1 || value > 30) {
               ScaffoldMessenger.of(dialogContext).showSnackBar(
                 const SnackBar(
-                  content: Text('Usa un número entre 0 y 30 días.'),
+                  content: Text(
+                    'Usa un número entre 1 y 30 días. El mínimo es 1: '
+                    'nadie puede doblar turno.',
+                  ),
                 ),
               );
               return;

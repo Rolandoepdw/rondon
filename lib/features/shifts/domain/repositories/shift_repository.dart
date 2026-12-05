@@ -2,6 +2,7 @@ import 'package:dartz/dartz.dart';
 import 'package:rondon/core/error/failures.dart';
 import 'package:rondon/features/shifts/domain/entities/assignment_change.dart';
 import 'package:rondon/features/shifts/domain/entities/scheduled_shift.dart';
+import 'package:rondon/features/shifts/domain/entities/schedule_change_log_entry.dart';
 import 'package:rondon/features/neighbors/domain/entities/neighbor.dart';
 
 abstract class IShiftRepository {
@@ -55,4 +56,26 @@ abstract class IShiftRepository {
   Future<Either<Failure, AssignmentChangeResult>> changeAssignment(
     AssignmentChangeRequest request,
   );
+
+  /// Reopens an audited shift: compensating ledger entries revert the point
+  /// movements, assignment flags return to pending and the shift can be
+  /// audited again. The reason is written to the change log.
+  Future<Either<Failure, void>> reopenShiftAudit({
+    required String shiftId,
+    required String reason,
+  });
+
+  /// Removes a planned shift. Audited shifts and shifts with ledger history are
+  /// protected so accounting history is never silently destroyed.
+  Future<Either<Failure, void>> deleteShift(String shiftId);
+
+  /// Append-only planning history, newest first, with optional filters.
+  Future<Either<Failure, List<ScheduleChangeLogEntry>>> getChangeLog({
+    String? shiftId,
+    String? neighborId,
+    DateTime? from,
+    DateTime? to,
+    String? action,
+    String? search,
+  });
 }

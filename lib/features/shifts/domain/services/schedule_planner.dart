@@ -19,6 +19,7 @@ class SchedulePlanner {
     required int minDaysBetweenShifts,
     required Set<String> existingShiftKeys,
     required Map<String, List<DateTime>> existingWorkDates,
+    Set<String> excludedShiftKeys = const <String>{},
   }) {
     final activeNeighbors = neighbors.where((n) => n.isActive).toList();
     final neighborsById = {
@@ -48,6 +49,7 @@ class SchedulePlanner {
     ) {
       for (final template in templates) {
         if (existingShiftKeys.contains(_shiftKey(date, template.id))) continue;
+        if (excludedShiftKeys.contains(_shiftKey(date, template.id))) continue;
 
         final shiftId = _uuid.v4();
         final assignments = <ShiftAssignmentEntity>[];

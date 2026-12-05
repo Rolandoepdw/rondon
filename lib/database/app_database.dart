@@ -40,7 +40,7 @@ class AppDatabase {
 
       return await openDatabase(
         path,
-        version: 5,
+        version: 6,
         onCreate: _createDB,
         onUpgrade: _onUpgrade,
         onConfigure: _onConfigure,
@@ -169,6 +169,79 @@ class AppDatabase {
         'CREATE INDEX IF NOT EXISTS idx_ledger_shift ON balance_ledger_records(scheduled_shift_id)',
       );
     }
+
+    if (oldVersion < 6) {
+      AppLogger.update(
+        'DATABASE',
+        'Migrating schema to v6 (template snapshots, exceptions, audit reopen)',
+      );
+      await _migrateTemplateSnapshots(db);
+      await _migrateChangeLogV6(db);
+      await _createExceptions(db);
+      await db.execute('''
+        UPDATE app_settings
+        SET value = '1'
+        WHERE key = 'min_days_between_shifts'
+          AND CAST(value AS INTEGER) < 1
+      ''');
+    }
+  }
+
+  Future _migrateTemplateSnapshots(Database db) async {
+    for (final column in [
+      'template_name TEXT',
+      'start_time TEXT',
+      'end_time TEXT',
+      'target_quota INTEGER',
+      'min_active_profiles INTEGER',
+      'allowed_gender TEXT',
+    ]) {
+      try {
+        await db.execute('ALTER TABLE scheduled_shifts ADD COLUMN $column');
+      } catch (_) {
+        // Column already present in a partially migrated database.
+      }
+    }
+    await db.execute('''
+      UPDATE scheduled_shifts
+      SET template_name = COALESCE(template_name, (
+            SELECT name FROM shift_templates WHERE id = scheduled_shifts.shift_template_id
+          )),
+          start_time = COALESCE(start_time, (
+            SELECT start_time FROM shift_templates WHERE id = scheduled_shifts.shift_template_id
+          )),
+          end_time = COALESCE(end_time, (
+            SELECT end_time FROM shift_templates WHERE id = scheduled_shifts.shift_template_id
+          )),
+          target_quota = COALESCE(target_quota, (
+            SELECT target_quota FROM shift_templates WHERE id = scheduled_shifts.shift_template_id
+          )),
+          min_active_profiles = COALESCE(min_active_profiles, (
+            SELECT min_active_profiles FROM shift_templates WHERE id = scheduled_shifts.shift_template_id
+          )),
+          allowed_gender = COALESCE(allowed_gender, (
+            SELECT allowed_gender FROM shift_templates WHERE id = scheduled_shifts.shift_template_id
+          ))
+    ''');
+  }
+
+  Future _migrateChangeLogV6(Database db) async {
+    await db.execute('DROP INDEX IF EXISTS idx_change_log_shift');
+    await db.execute('DROP INDEX IF EXISTS idx_change_log_created');
+    await db.execute(
+      'ALTER TABLE schedule_change_log RENAME TO schedule_change_log_v5',
+    );
+    await _createChangeLog(db);
+    await db.execute('''
+      INSERT INTO schedule_change_log (
+        id, action, shift_id, neighbor_id, target_shift_id,
+        target_neighbor_id, reason, violations, created_at
+      )
+      SELECT id, action, shift_id, neighbor_id, target_shift_id,
+             target_neighbor_id, reason, violations, created_at
+      FROM schedule_change_log_v5
+    ''');
+    await db.execute('DROP TABLE schedule_change_log_v5');
   }
 
   Future _onConfigure(Database db) async {
@@ -245,6 +318,12 @@ class AppDatabase {
           id TEXT PRIMARY KEY,
           date TEXT NOT NULL,
           shift_template_id TEXT NOT NULL,
+          template_name TEXT,
+          start_time TEXT,
+          end_time TEXT,
+          target_quota INTEGER,
+          min_active_profiles INTEGER,
+          allowed_gender TEXT,
           status TEXT NOT NULL CHECK (status IN ('PLANIFICADO', 'REPLANIFICADO', 'EN_CURSO', 'AUDITADO', 'DEFICIT_OPERATIVO')),
           notes TEXT,
           created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -313,6 +392,9 @@ class AppDatabase {
       // 8. Manual planning change log
       await _createChangeLog(db);
 
+      // 9. Calendar exceptions (no-patrol nights)
+      await _createExceptions(db);
+
       // Indexes
       await db.execute(
         'CREATE INDEX idx_shifts_date ON scheduled_shifts(date)',
@@ -353,16 +435,16 @@ class AppDatabase {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS schedule_change_log (
         id TEXT PRIMARY KEY,
-        action TEXT NOT NULL CHECK (action IN ('ADD', 'REMOVE', 'MOVE', 'SWAP', 'REPLACE')),
+        action TEXT NOT NULL CHECK (action IN ('ADD', 'REMOVE', 'MOVE', 'SWAP', 'REPLACE', 'REOPEN_AUDIT')),
         shift_id TEXT NOT NULL,
-        neighbor_id TEXT NOT NULL,
+        neighbor_id TEXT,
         target_shift_id TEXT,
         target_neighbor_id TEXT,
         reason TEXT,
         violations TEXT,
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         FOREIGN KEY (shift_id) REFERENCES scheduled_shifts(id) ON DELETE CASCADE,
-        FOREIGN KEY (neighbor_id) REFERENCES neighbors(id) ON DELETE RESTRICT,
+        FOREIGN KEY (neighbor_id) REFERENCES neighbors(id) ON DELETE SET NULL,
         FOREIGN KEY (target_shift_id) REFERENCES scheduled_shifts(id) ON DELETE SET NULL,
         FOREIGN KEY (target_neighbor_id) REFERENCES neighbors(id) ON DELETE SET NULL
       )
@@ -372,6 +454,22 @@ class AppDatabase {
     );
     await db.execute(
       'CREATE INDEX IF NOT EXISTS idx_change_log_created ON schedule_change_log(created_at)',
+    );
+  }
+
+  Future _createExceptions(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS schedule_exceptions (
+        id TEXT PRIMARY KEY,
+        date TEXT NOT NULL,
+        shift_template_id TEXT,
+        reason TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        FOREIGN KEY (shift_template_id) REFERENCES shift_templates(id) ON DELETE CASCADE
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_exceptions_date ON schedule_exceptions(date)',
     );
   }
 

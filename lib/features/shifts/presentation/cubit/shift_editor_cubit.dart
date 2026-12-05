@@ -151,6 +151,45 @@ class ShiftEditorCubit extends Cubit<ShiftEditorState> {
     );
   }
 
+  Future<void> reopenAudit(String shiftId, String reason) async {
+    _safeEmit(
+      state.copyWith(
+        applying: true,
+        applied: false,
+        clearError: true,
+        clearEvaluation: true,
+      ),
+    );
+    final result = await shiftRepository.reopenShiftAudit(
+      shiftId: shiftId,
+      reason: reason,
+    );
+    result.fold(
+      (failure) => _safeEmit(
+        state.copyWith(applying: false, errorMessage: failure.message),
+      ),
+      (_) => _safeEmit(state.copyWith(applying: false, applied: true)),
+    );
+  }
+
+  Future<void> deleteShift(String shiftId) async {
+    _safeEmit(
+      state.copyWith(
+        applying: true,
+        applied: false,
+        clearError: true,
+        clearEvaluation: true,
+      ),
+    );
+    final result = await shiftRepository.deleteShift(shiftId);
+    result.fold(
+      (failure) => _safeEmit(
+        state.copyWith(applying: false, errorMessage: failure.message),
+      ),
+      (_) => _safeEmit(state.copyWith(applying: false, applied: true)),
+    );
+  }
+
   void resetPreview() {
     _safeEmit(
       state.copyWith(clearEvaluation: true, clearError: true, applied: false),

@@ -88,6 +88,26 @@ class NeighborRepositoryImpl implements INeighborRepository {
   }
 
   @override
+  Future<Either<Failure, void>> setNeighborActive(
+    String id,
+    bool isActive,
+  ) async {
+    try {
+      final db = await appDatabase.database;
+      AppLogger.update('NEIGHBORS', 'Setting neighbor $id active=$isActive');
+      await db.update(
+        'neighbors',
+        {'is_active': isActive ? 1 : 0},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      return const Right(null);
+    } catch (e) {
+      return Left(DatabaseFailure(e.toString()));
+    }
+  }
+
+  @override
   Future<Either<Failure, void>> deleteNeighbor(String id) async {
     try {
       final db = await appDatabase.database;

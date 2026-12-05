@@ -371,7 +371,9 @@ class _AuditShiftPageState extends State<AuditShiftPage> {
     context.showThemedDialog(
       title: const Text('Cerrar la auditoría'),
       content: const Text(
-        'Se actualizarán los balances de todas las personas del turno. La auditoría es definitiva.',
+        'Se actualizarán los balances de todas las personas del turno. '
+        'Si hace falta corregirla después, podrás reabrir la auditoría desde '
+        '“Ajustar” y los puntos se revertirán con un asiento compensatorio.',
       ),
       actions: [
         AppButton.tertiary(
