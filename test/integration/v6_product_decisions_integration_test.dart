@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -347,6 +348,64 @@ void main() {
     expect((await db.query('neighbors')).length, 1);
     await File(exportPath).delete();
   });
+
+  test(
+    'old backup without notification keys gets defaults on restore',
+    () async {
+      await insertTemplate(db, 'tpl-1');
+      await insertNeighbor(db, 'n1', name: 'Neighbor One');
+
+      final backup = BackupService(appDatabase: appDatabase);
+      final created = await backup.createBackup();
+      final original = created.getOrElse(
+        () => throw StateError('backup failed'),
+      );
+      final payload = jsonDecode(
+        await File(original.path).readAsString(),
+      ) as Map<String, dynamic>;
+      final tables = payload['tables'] as Map<String, dynamic>;
+      final settings = tables['app_settings'] as List<dynamic>;
+      settings.removeWhere(
+        (row) =>
+            row is Map &&
+            {
+              'notifications_enabled',
+              'reminder_morning_enabled',
+              'reminder_evening_enabled',
+            }.contains(row['key']),
+      );
+      final legacyPath =
+          '${Directory.systemTemp.path}${Platform.pathSeparator}'
+          'rondon-legacy-${DateTime.now().microsecondsSinceEpoch}.json';
+      await File(legacyPath).writeAsString(jsonEncode(payload));
+
+      await DatabaseSeeder.clearDatabase();
+      expect((await backup.restoreBackup(legacyPath)).isRight(), true);
+
+      final restoredSettings = await db.query(
+        'app_settings',
+        where: 'key IN (?, ?, ?)',
+        whereArgs: [
+          'notifications_enabled',
+          'reminder_morning_enabled',
+          'reminder_evening_enabled',
+        ],
+      );
+      expect(restoredSettings.length, 3);
+      expect(restoredSettings.every((row) => row['value'] == '1'), true);
+
+      final settingsRepo = SettingsRepositoryImpl(appDatabase: appDatabase);
+      expect(
+        (await settingsRepo.setNotificationsEnabled(false)).isRight(),
+        true,
+      );
+      expect(
+        (await settingsRepo.getNotificationsEnabled()).getOrElse(() => true),
+        false,
+      );
+      await File(legacyPath).delete();
+    },
+  );
 
   test('minimum rest setting never accepts zero', () async {
     final settings = SettingsRepositoryImpl(appDatabase: appDatabase);

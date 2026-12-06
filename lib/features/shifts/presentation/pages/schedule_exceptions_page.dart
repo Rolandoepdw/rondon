@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
@@ -12,6 +13,7 @@ import 'package:rondon/features/shifts/domain/entities/schedule_exception.dart';
 import 'package:rondon/features/shifts/domain/entities/shift_template.dart';
 import 'package:rondon/features/shifts/domain/repositories/schedule_exception_repository.dart';
 import 'package:rondon/features/shifts/domain/repositories/shift_template_repository.dart';
+import 'package:rondon/features/shifts/presentation/cubit/shifts_cubit.dart';
 import 'package:rondon/injection_container.dart';
 
 class ScheduleExceptionsPage extends StatefulWidget {
@@ -156,7 +158,11 @@ class _ScheduleExceptionsPageState extends State<ScheduleExceptionsPage> {
   }
 
   Future<void> _showAddDialog() async {
-    var selectedDate = DateTime.now();
+    var selectedDate = DateTime(
+      DateTime.now().year,
+      DateTime.now().month,
+      DateTime.now().day + 1,
+    );
     var templateId = _allTemplates;
     final reasonController = TextEditingController();
 
@@ -181,7 +187,11 @@ class _ScheduleExceptionsPageState extends State<ScheduleExceptionsPage> {
                     final picked = await showDatePicker(
                       context: dialogContext,
                       initialDate: selectedDate,
-                      firstDate: DateTime(2000),
+                      firstDate: DateTime(
+                        DateTime.now().year,
+                        DateTime.now().month,
+                        DateTime.now().day + 1,
+                      ),
                       lastDate: DateTime(2100),
                     );
                     if (picked == null) return;
@@ -279,16 +289,22 @@ class _ScheduleExceptionsPageState extends State<ScheduleExceptionsPage> {
 
     final result = await _repo.createExceptionWithCleanup(exception);
     if (!mounted) return;
-    result.fold((failure) => _showMessage(failure.message, isError: true), (
-      removed,
-    ) {
+    if (result.isLeft()) {
       _showMessage(
-        removed == 0
-            ? 'Excepción guardada.'
-            : 'Excepción guardada. Se eliminaron $removed turno(s).',
+        result.fold((failure) => failure.message, (_) => ''),
+        isError: true,
       );
-      _load();
-    });
+      return;
+    }
+    final removed = result.getOrElse(() => 0);
+    await context.read<ShiftsCubit>().refreshAfterChange();
+    if (!mounted) return;
+    _showMessage(
+      removed == 0
+          ? 'Excepción guardada.'
+          : 'Excepción guardada. Se eliminaron $removed turno(s).',
+    );
+    _load();
   }
 
   Future<bool?> _confirmCleanup(int count) {
@@ -321,8 +337,7 @@ class _ScheduleExceptionsPageState extends State<ScheduleExceptionsPage> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Eliminar excepción'),
         content: Text(
-          'Se volverá a planificar el turno del '
-          '${DateFormat("d 'de' MMMM", 'es_ES').format(exception.date)}.',
+          'La fecha podrá volver a planificarse la próxima vez que generes el calendario.',
         ),
         actions: [
           TextButton(
@@ -334,13 +349,17 @@ class _ScheduleExceptionsPageState extends State<ScheduleExceptionsPage> {
               Navigator.pop(dialogContext);
               final result = await _repo.deleteException(exception.id);
               if (!mounted) return;
-              result.fold(
-                (failure) => _showMessage(failure.message, isError: true),
-                (_) {
-                  _showMessage('Excepción eliminada.');
-                  _load();
-                },
-              );
+              if (result.isLeft()) {
+                _showMessage(
+                  result.fold((failure) => failure.message, (_) => ''),
+                  isError: true,
+                );
+                return;
+              }
+              await context.read<ShiftsCubit>().refreshAfterChange();
+              if (!mounted) return;
+              _showMessage('Excepción eliminada.');
+              _load();
             },
             child: const Text('Eliminar'),
           ),

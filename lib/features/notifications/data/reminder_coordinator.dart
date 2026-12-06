@@ -49,26 +49,19 @@ class ReminderCoordinator {
     final clock = now();
     final today = DateTime(clock.year, clock.month, clock.day);
     final end = DateTime(today.year, today.month, today.day + 7);
-    final yesterday = DateTime(today.year, today.month, today.day - 1);
 
     final shiftsResult = await shiftRepository.getShiftsByDateRange(today, end);
-    final pastResult = await shiftRepository.getShiftsByDateRange(
-      DateTime(2000),
-      yesterday,
-    );
+    final pendingResult = await shiftRepository.getPendingAudits(limit: 0);
     final shifts = shiftsResult.fold(
       (_) => const <ScheduledShiftEntity>[],
       (value) => value,
     );
-    final pendingAudits = pastResult
-        .fold((_) => const <ScheduledShiftEntity>[], (value) => value)
-        .where((shift) => shift.status != ShiftStatus.auditado)
-        .toList();
+    final pendingCount = pendingResult.fold((_) => 0, (value) => value.total);
 
     final requests = builder.build(
       now: clock,
       shifts: shifts,
-      pendingAudits: pendingAudits,
+      pendingAuditCount: pendingCount,
       morningTime: morningTime,
       eveningTime: eveningTime,
       morningEnabled: morningEnabled,

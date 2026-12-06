@@ -86,7 +86,8 @@ class BackupService {
           '${now.day.toString().padLeft(2, '0')}-'
           '${now.hour.toString().padLeft(2, '0')}'
           '${now.minute.toString().padLeft(2, '0')}'
-          '${now.second.toString().padLeft(2, '0')}';
+          '${now.second.toString().padLeft(2, '0')}'
+          '-${now.microsecond.toString().padLeft(6, '0')}';
       final file = File(p.join(directory.path, 'rondon-backup-$stamp.json'));
       await file.writeAsString(
         const JsonEncoder.withIndent('  ').convert(payload),
@@ -167,6 +168,21 @@ class BackupService {
       final decoded = jsonDecode(await file.readAsString());
       final payload = _validatePayload(decoded);
 
+      // Always leave a local escape hatch before replacing the database.
+      final safety = await createBackup();
+      final safetyFailure = safety.fold<Failure?>(
+        (failure) => failure,
+        (_) => null,
+      );
+      if (safetyFailure != null) {
+        return Left(
+          ValidationFailure(
+            'No se pudo crear la copia previa a la restauración: '
+            '${safetyFailure.message}',
+          ),
+        );
+      }
+
       final db = await appDatabase.database;
       await db.transaction((txn) async {
         for (final table in _deleteOrder) {
@@ -183,6 +199,21 @@ class BackupService {
             await txn.insert(table, values);
           }
         }
+        await txn.rawUpdate('''
+          UPDATE scheduled_shifts
+          SET display_order = COALESCE(display_order, (
+            SELECT display_order FROM shift_templates
+            WHERE id = scheduled_shifts.shift_template_id
+          ))
+        ''');
+        await txn.rawUpdate('''
+          UPDATE schedule_change_log
+          SET shift_snapshot_id = COALESCE(shift_snapshot_id, shift_id),
+              target_shift_snapshot_id = COALESCE(
+                target_shift_snapshot_id, target_shift_id
+              )
+        ''');
+        await appDatabase.ensureSettingsDefaults(txn);
         await txn.rawUpdate('''
           UPDATE neighbors
           SET balance = COALESCE((

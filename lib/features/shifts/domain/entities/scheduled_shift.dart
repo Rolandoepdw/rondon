@@ -234,6 +234,7 @@ class ScheduledShiftEntity extends Equatable {
       'target_quota': template?.targetQuota,
       'min_active_profiles': template?.minActiveProfiles,
       'allowed_gender': template?.allowedGender.value,
+      'display_order': template?.displayOrder,
       'status': status.value,
       'notes': notes,
     };

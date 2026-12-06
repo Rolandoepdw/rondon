@@ -28,7 +28,7 @@ enum ChangeLogAction {
 class ScheduleChangeLogEntry extends Equatable {
   final String id;
   final ChangeLogAction action;
-  final String shiftId;
+  final String? shiftId;
   final DateTime? shiftDate;
   final String? shiftTemplateName;
   final String? neighborId;
@@ -64,7 +64,7 @@ class ScheduleChangeLogEntry extends Equatable {
     return ScheduleChangeLogEntry(
       id: map['id'] as String,
       action: ChangeLogAction.fromString(map['action'] as String),
-      shiftId: map['shift_id'] as String,
+      shiftId: map['shift_id'] as String?,
       shiftDate: _parseDate(map['shift_date']),
       shiftTemplateName: map['shift_template_name'] as String?,
       neighborId: map['neighbor_id'] as String?,

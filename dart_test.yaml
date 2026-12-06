@@ -1,3 +1,4 @@
-# The integration tests share a single local SQLite file (the app's real
-# persistence), so they must run one file at a time.
+# Integration tests still share the AppDatabase singleton, but every run uses a
+# temporary file through AppDatabase.databasePathOverride. Keep concurrency at 1
+# until each test file gets its own isolated database instance.
 concurrency: 1

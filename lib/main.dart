@@ -45,7 +45,6 @@ void main() async {
   try {
     await di.sl<NotificationService>().init();
     await di.sl<ReminderCoordinator>().requestPermissions();
-    await di.sl<ReminderCoordinator>().reschedule();
   } catch (error, stack) {
     // Notifications are a convenience, never a reason to block the app.
     dev.log(
@@ -57,9 +56,12 @@ void main() async {
 
   Bloc.observer = AppBlocObserver();
 
-  unawaited(di.sl<GoogleDriveService>().uploadLatest());
-
   runApp(const RondonApp());
+
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(di.sl<ReminderCoordinator>().reschedule());
+    unawaited(di.sl<GoogleDriveService>().uploadLatest());
+  });
 }
 
 class RondonApp extends StatelessWidget {

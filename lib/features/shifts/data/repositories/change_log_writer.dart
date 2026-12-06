@@ -37,6 +37,8 @@ Future<void> writeChangeLog(
     'target_shift_date': target?.date,
     'target_shift_template_id': target?.templateId,
     'target_shift_template_name': target?.templateName,
+    'shift_snapshot_id': shiftId,
+    'target_shift_snapshot_id': targetShiftId,
   });
 }
 

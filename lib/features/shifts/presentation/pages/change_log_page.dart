@@ -37,6 +37,9 @@ class _ChangeLogPageState extends State<ChangeLogPage> {
   String _neighborId = _anyNeighbor;
   DateTime? _from;
   DateTime? _to;
+  int _total = 0;
+  int _offset = 0;
+  static const _pageSize = 100;
   bool _loading = true;
   String? _error;
 
@@ -64,12 +67,14 @@ class _ChangeLogPageState extends State<ChangeLogPage> {
     });
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool resetOffset = true}) async {
+    final offset = resetOffset ? 0 : _offset;
     setState(() {
       _loading = true;
       _error = null;
+      _offset = offset;
     });
-    final result = await sl<IShiftRepository>().getChangeLog(
+    final result = await sl<IShiftRepository>().getChangeLogPage(
       shiftId: _shiftId,
       neighborId: _neighborId == _anyNeighbor ? null : _neighborId,
       action: _action == _allActions
@@ -80,6 +85,8 @@ class _ChangeLogPageState extends State<ChangeLogPage> {
       from: _from,
       to: _to,
       search: _searchController.text,
+      limit: _pageSize,
+      offset: offset,
     );
     if (!mounted) return;
     result.fold(
@@ -87,9 +94,10 @@ class _ChangeLogPageState extends State<ChangeLogPage> {
         _loading = false;
         _error = failure.message;
       }),
-      (entries) => setState(() {
+      (page) => setState(() {
         _loading = false;
-        _entries = entries;
+        _entries = page.entries;
+        _total = page.total;
       }),
     );
   }
@@ -181,10 +189,37 @@ class _ChangeLogPageState extends State<ChangeLogPage> {
                     ),
                   )
                 else ...[
-                  Text(
-                    '${_entries.length} movimiento'
-                    '${_entries.length == 1 ? '' : 's'}',
-                    style: context.textTheme.labelMedium,
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _total == 0
+                              ? '0 movimientos'
+                              : 'Mostrando ${_offset + 1}–'
+                                    '${_offset + _entries.length} de $_total '
+                                    'movimiento${_total == 1 ? '' : 's'}',
+                          style: context.textTheme.labelMedium,
+                        ),
+                      ),
+                      if (_offset > 0)
+                        TextButton(
+                          onPressed: () {
+                            _offset = _offset - _pageSize < 0
+                                ? 0
+                                : _offset - _pageSize;
+                            _load(resetOffset: false);
+                          },
+                          child: const Text('Anterior'),
+                        ),
+                      if (_offset + _entries.length < _total)
+                        TextButton(
+                          onPressed: () {
+                            _offset += _pageSize;
+                            _load(resetOffset: false);
+                          },
+                          child: const Text('Siguiente'),
+                        ),
+                    ],
                   ),
                   const SizedBox(height: AppSizes.sm),
                   for (final entry in _entries) ...[

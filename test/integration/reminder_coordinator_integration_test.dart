@@ -59,11 +59,13 @@ void main() {
 
     await coordinator.reschedule();
 
-    expect(service.captured.length, 2);
+    expect(service.captured.length, 8);
     expect(service.captured[0].scheduledAt, DateTime(2026, 11, 15, 8));
     expect(service.captured[0].payload, 'audits');
     expect(service.captured[1].scheduledAt, DateTime(2026, 11, 15, 20));
     expect(service.captured[1].body, contains('Ana'));
+    expect(service.captured[6].scheduledAt, DateTime(2026, 11, 20, 8));
+    expect(service.captured[7].scheduledAt, DateTime(2026, 11, 21, 8));
   });
 
   test(

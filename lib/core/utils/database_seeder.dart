@@ -942,6 +942,7 @@ class DatabaseSeeder {
       'target_quota': template.quota,
       'min_active_profiles': template.minActive,
       'allowed_gender': template.policy.value,
+      'display_order': template.order,
       'status': status,
     });
 

@@ -12,6 +12,7 @@ import 'package:rondon/features/neighbors/domain/entities/neighbor.dart';
 import 'package:rondon/features/neighbors/presentation/cubit/base_squads_cubit.dart';
 import 'package:rondon/features/neighbors/presentation/cubit/neighbors_cubit.dart';
 import 'package:rondon/features/neighbors/presentation/pages/neighbor_form_page.dart';
+import 'package:rondon/features/shifts/presentation/cubit/shifts_cubit.dart';
 
 class NeighborDetailPage extends StatefulWidget {
   final String neighborId;
@@ -135,12 +136,12 @@ class _NeighborDetailPageState extends State<NeighborDetailPage> {
         ),
         AppButton.primary(
           label: deactivating ? 'DAR DE BAJA' : 'REACTIVAR',
-          onPressed: () {
-            context.read<NeighborsCubit>().setActive(
-              neighbor.id,
-              !deactivating,
-            );
+          onPressed: () async {
+            final neighborsCubit = context.read<NeighborsCubit>();
+            final shiftsCubit = context.read<ShiftsCubit>();
             Navigator.pop(context);
+            await neighborsCubit.setActive(neighbor.id, !deactivating);
+            await shiftsCubit.refreshAfterChange();
           },
         ),
       ],

@@ -40,7 +40,7 @@ class AppDatabase {
 
       return await openDatabase(
         path,
-        version: 8,
+        version: 9,
         onCreate: _createDB,
         onUpgrade: _onUpgrade,
         onConfigure: _onConfigure,
@@ -54,13 +54,19 @@ class AppDatabase {
   /// Desktop builds must not keep the only copy of the community history under
   /// `.dart_tool` (which `flutter clean` deletes). Android/iOS keep using the
   /// platform database directory.
-  static Future<String> resolveDefaultDatabasePath() async {
+  static Future<String> resolveDefaultDatabasePath({
+    String? windowsBase,
+    bool migrateLegacy = true,
+  }) async {
     if (Platform.isWindows) {
-      final base = Platform.environment['APPDATA'] ?? Directory.current.path;
+      final base =
+          windowsBase ??
+          Platform.environment['APPDATA'] ??
+          Directory.current.path;
       final directory = Directory(join(base, 'Rondon'));
       await directory.create(recursive: true);
       final target = join(directory.path, 'rondon.db');
-      await _migrateLegacyDesktopDatabase(target);
+      if (migrateLegacy) await _migrateLegacyDesktopDatabase(target);
       return target;
     }
     if (Platform.isMacOS) {
@@ -130,12 +136,7 @@ class AppDatabase {
         'DATABASE',
         'Migrating schema to v3 (one shift per template per day)',
       );
-      await db.execute('''
-        DELETE FROM scheduled_shifts
-        WHERE rowid NOT IN (
-          SELECT MIN(rowid) FROM scheduled_shifts GROUP BY date, shift_template_id
-        )
-      ''');
+      await _consolidateDuplicateShifts(db);
       await db.execute('''
         CREATE UNIQUE INDEX IF NOT EXISTS idx_shifts_date_template
         ON scheduled_shifts(date, shift_template_id)
@@ -199,13 +200,137 @@ class AppDatabase {
         'DATABASE',
         'Migrating schema to v8 (notification settings)',
       );
-      await _ensureNotificationSettings(db);
+      await ensureSettingsDefaults(db);
+    }
+
+    if (oldVersion < 9) {
+      AppLogger.update(
+        'DATABASE',
+        'Migrating schema to v9 (order snapshot, log snapshot ids, exceptions)',
+      );
+      await _migrateV9(db);
     }
   }
 
-  Future _ensureNotificationSettings(Database db) async {
+  Future _consolidateDuplicateShifts(Database db) async {
+    final groups = await db.rawQuery('''
+      SELECT date, shift_template_id
+      FROM scheduled_shifts
+      GROUP BY date, shift_template_id
+      HAVING COUNT(*) > 1
+    ''');
+    for (final group in groups) {
+      final rows = await db.query(
+        'scheduled_shifts',
+        columns: ['id', 'status'],
+        where: 'date = ? AND shift_template_id = ?',
+        whereArgs: [group['date'], group['shift_template_id']],
+        orderBy: 'rowid ASC',
+      );
+      if (rows.length < 2) continue;
+      final keepId = rows.first['id'] as String;
+      var audited = rows.any((row) => row['status'] == 'AUDITADO');
+      for (final duplicate in rows.skip(1)) {
+        final duplicateId = duplicate['id'] as String;
+        // Move assignments that do not collide with the keeper. Colliding
+        // rows are dropped only after their ledger is moved.
+        await db.rawUpdate(
+          '''
+          UPDATE shift_assignments
+          SET scheduled_shift_id = ?
+          WHERE scheduled_shift_id = ?
+            AND neighbor_id NOT IN (
+              SELECT neighbor_id FROM shift_assignments
+              WHERE scheduled_shift_id = ?
+            )
+        ''',
+          [keepId, duplicateId, keepId],
+        );
+        await db.delete(
+          'shift_assignments',
+          where: 'scheduled_shift_id = ?',
+          whereArgs: [duplicateId],
+        );
+        await db.update(
+          'balance_ledger_records',
+          {'scheduled_shift_id': keepId},
+          where: 'scheduled_shift_id = ?',
+          whereArgs: [duplicateId],
+        );
+        await db.delete(
+          'scheduled_shifts',
+          where: 'id = ?',
+          whereArgs: [duplicateId],
+        );
+      }
+      if (audited) {
+        await db.update(
+          'scheduled_shifts',
+          {'status': 'AUDITADO'},
+          where: 'id = ?',
+          whereArgs: [keepId],
+        );
+      }
+    }
+  }
+
+  Future _migrateV9(Database db) async {
+    try {
+      await db.execute(
+        'ALTER TABLE scheduled_shifts ADD COLUMN display_order INTEGER',
+      );
+    } catch (_) {
+      // Already present.
+    }
+    await db.execute('''
+      UPDATE scheduled_shifts
+      SET display_order = COALESCE(display_order, (
+        SELECT display_order FROM shift_templates
+        WHERE id = scheduled_shifts.shift_template_id
+      ))
+    ''');
+
+    try {
+      await db.execute(
+        'ALTER TABLE schedule_change_log ADD COLUMN shift_snapshot_id TEXT',
+      );
+    } catch (_) {}
+    try {
+      await db.execute(
+        'ALTER TABLE schedule_change_log ADD COLUMN target_shift_snapshot_id TEXT',
+      );
+    } catch (_) {}
+    await db.execute('''
+      UPDATE schedule_change_log
+      SET shift_snapshot_id = COALESCE(shift_snapshot_id, shift_id),
+          target_shift_snapshot_id = COALESCE(
+            target_shift_snapshot_id, target_shift_id
+          )
+    ''');
+
+    await db.execute('''
+      DELETE FROM schedule_exceptions
+      WHERE rowid NOT IN (
+        SELECT MIN(rowid) FROM schedule_exceptions
+        GROUP BY date, COALESCE(shift_template_id, '*')
+      )
+    ''');
+    await db.execute('''
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_exceptions_unique
+      ON schedule_exceptions(date, COALESCE(shift_template_id, '*'))
+    ''');
+  }
+
+  /// Ensures every setting key added by later schema versions exists. Safe to
+  /// call inside a restore transaction: missing keys are inserted, existing
+  /// values are preserved.
+  Future<void> ensureSettingsDefaults(DatabaseExecutor db) async {
     await db.execute('''
       INSERT OR IGNORE INTO app_settings (key, value, description) VALUES
+      ('min_days_between_shifts', '3', 'Días mínimos de descanso entre turnos para un mismo vecino'),
+      ('allow_under_quota', '1', 'Permite cerrar guardias con déficit de personal (1=Sí, 0=No)'),
+      ('notification_time_morning', '08:00', 'Horario de envío de recordatorio matutino (HH:mm)'),
+      ('notification_time_evening', '20:00', 'Horario de envío de recordatorio nocturno (HH:mm)'),
       ('notifications_enabled', '1', 'Activa los recordatorios locales'),
       ('reminder_morning_enabled', '1', 'Recordatorio matutino de auditorías pendientes'),
       ('reminder_evening_enabled', '1', 'Recordatorio nocturno de la guardia de hoy')
@@ -379,6 +504,7 @@ class AppDatabase {
           target_quota INTEGER,
           min_active_profiles INTEGER,
           allowed_gender TEXT,
+          display_order INTEGER,
           status TEXT NOT NULL CHECK (status IN ('PLANIFICADO', 'REPLANIFICADO', 'EN_CURSO', 'AUDITADO', 'DEFICIT_OPERATIVO')),
           notes TEXT,
           created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -504,6 +630,8 @@ class AppDatabase {
         target_shift_date TEXT,
         target_shift_template_id TEXT,
         target_shift_template_name TEXT,
+        shift_snapshot_id TEXT,
+        target_shift_snapshot_id TEXT,
         FOREIGN KEY (shift_id) REFERENCES scheduled_shifts(id) ON DELETE SET NULL,
         FOREIGN KEY (neighbor_id) REFERENCES neighbors(id) ON DELETE SET NULL,
         FOREIGN KEY (target_shift_id) REFERENCES scheduled_shifts(id) ON DELETE SET NULL,
@@ -532,6 +660,10 @@ class AppDatabase {
     await db.execute(
       'CREATE INDEX IF NOT EXISTS idx_exceptions_date ON schedule_exceptions(date)',
     );
+    await db.execute('''
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_exceptions_unique
+      ON schedule_exceptions(date, COALESCE(shift_template_id, '*'))
+    ''');
   }
 
   Future close() async {

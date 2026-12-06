@@ -5,12 +5,33 @@ import 'package:rondon/features/shifts/domain/entities/scheduled_shift.dart';
 import 'package:rondon/features/shifts/domain/entities/schedule_change_log_entry.dart';
 import 'package:rondon/features/neighbors/domain/entities/neighbor.dart';
 
+class PendingAuditPage {
+  final List<ScheduledShiftEntity> shifts;
+  final int total;
+
+  const PendingAuditPage({required this.shifts, required this.total});
+}
+
+class ChangeLogPageResult {
+  final List<ScheduleChangeLogEntry> entries;
+  final int total;
+
+  const ChangeLogPageResult({required this.entries, required this.total});
+}
+
 abstract class IShiftRepository {
   Future<Either<Failure, List<ScheduledShiftEntity>>> getShiftsByDateRange(
     DateTime start,
     DateTime end,
   );
   Future<Either<Failure, ScheduledShiftEntity?>> getShiftById(String id);
+
+  /// Ended, not-yet-audited shifts. Only loads the requested page instead of
+  /// the whole history; [total] lets the dashboard show the real count.
+  Future<Either<Failure, PendingAuditPage>> getPendingAudits({
+    int limit = 20,
+    int offset = 0,
+  });
   Future<Either<Failure, void>> saveGeneratedShifts(
     List<ScheduledShiftEntity> shifts,
   );
@@ -77,5 +98,17 @@ abstract class IShiftRepository {
     DateTime? to,
     String? action,
     String? search,
+  });
+
+  /// Paginated change log with the total number of matching rows.
+  Future<Either<Failure, ChangeLogPageResult>> getChangeLogPage({
+    String? shiftId,
+    String? neighborId,
+    DateTime? from,
+    DateTime? to,
+    String? action,
+    String? search,
+    int limit = 100,
+    int offset = 0,
   });
 }

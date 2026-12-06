@@ -41,24 +41,7 @@ class ShiftRepositoryImpl implements IShiftRepository {
         whereArgs: [startStr, endStr],
         orderBy: 'date ASC, shift_template_id ASC',
       );
-
-      List<ScheduledShiftEntity> shifts = [];
-      for (var shiftMap in shiftsResult) {
-        final assignments = await _getAssignmentsForShift(
-          db,
-          shiftMap['id'] as String,
-        );
-        final template = await _templateForShift(db, shiftMap);
-        shifts.add(
-          ScheduledShiftEntity.fromMap(
-            shiftMap,
-            template: template,
-            assignments: assignments,
-          ),
-        );
-      }
-
-      return Right(shifts);
+      return Right(await _hydrateShifts(db, shiftsResult));
     } catch (e) {
       return Left(DatabaseFailure(e.toString()));
     }
@@ -74,21 +57,174 @@ class ShiftRepositoryImpl implements IShiftRepository {
         where: 'id = ?',
         whereArgs: [id],
       );
-
       if (result.isEmpty) return const Right(null);
+      final shifts = await _hydrateShifts(db, result);
+      return Right(shifts.first);
+    } catch (e) {
+      return Left(DatabaseFailure(e.toString()));
+    }
+  }
 
-      final assignments = await _getAssignmentsForShift(db, id);
-      final template = await _templateForShift(db, result.first);
+  @override
+  Future<Either<Failure, PendingAuditPage>> getPendingAudits({
+    int limit = 20,
+    int offset = 0,
+  }) async {
+    try {
+      final db = await appDatabase.database;
+      final clock = now();
+      final today = _dateOnly(clock);
+      // Only non-audited shifts can be pending. Today is included because a
+      // shift that started today may already have ended.
+      final rows = await db.rawQuery(
+        '''
+        SELECT s.id, s.date,
+               COALESCE(s.start_time, t.start_time) AS start_time,
+               COALESCE(s.end_time, t.end_time) AS end_time
+        FROM scheduled_shifts s
+        LEFT JOIN shift_templates t ON t.id = s.shift_template_id
+        WHERE s.status != ? AND s.date <= ?
+        ORDER BY s.date DESC
+      ''',
+        [ShiftStatus.auditado.value, _dateString(today)],
+      );
+
+      final pendingIds = <String>[];
+      for (final row in rows) {
+        if (_hasEndedAt(
+          row['date'] as String,
+          row['start_time'] as String?,
+          row['end_time'] as String?,
+          clock,
+        )) {
+          pendingIds.add(row['id'] as String);
+        }
+      }
+
+      final pageIds = pendingIds.skip(offset).take(limit).toList();
+      final page = pageIds.isEmpty
+          ? <ScheduledShiftEntity>[]
+          : await _getShiftsByIds(db, pageIds);
+      final byId = {for (final shift in page) shift.id: shift};
       return Right(
-        ScheduledShiftEntity.fromMap(
-          result.first,
-          template: template,
-          assignments: assignments,
+        PendingAuditPage(
+          shifts: [
+            for (final id in pageIds)
+              if (byId[id] != null) byId[id]!,
+          ],
+          total: pendingIds.length,
         ),
       );
     } catch (e) {
       return Left(DatabaseFailure(e.toString()));
     }
+  }
+
+  Future<List<ScheduledShiftEntity>> _getShiftsByIds(
+    Database db,
+    List<String> ids,
+  ) async {
+    if (ids.isEmpty) return const [];
+    final placeholders = List.filled(ids.length, '?').join(', ');
+    final rows = await db.query(
+      'scheduled_shifts',
+      where: 'id IN ($placeholders)',
+      whereArgs: ids,
+    );
+    return _hydrateShifts(db, rows);
+  }
+
+  Future<List<ScheduledShiftEntity>> _hydrateShifts(
+    Database db,
+    List<Map<String, Object?>> shiftRows,
+  ) async {
+    if (shiftRows.isEmpty) return const [];
+
+    final ids = shiftRows.map((row) => row['id'] as String).toList();
+    final templateIds = shiftRows
+        .map((row) => row['shift_template_id'] as String)
+        .toSet()
+        .toList();
+    final idPlaceholders = List.filled(ids.length, '?').join(', ');
+    final templatePlaceholders = List.filled(
+      templateIds.length,
+      '?',
+    ).join(', ');
+
+    final assignmentsRows = await db.rawQuery('''
+      SELECT a.*, n.full_name, n.phone, n.gender, n.operational_profile,
+             n.balance, n.is_active, n.notes as neighbor_notes
+      FROM shift_assignments a
+      JOIN neighbors n ON a.neighbor_id = n.id
+      WHERE a.scheduled_shift_id IN ($idPlaceholders)
+      ORDER BY n.full_name COLLATE NOCASE
+    ''', ids);
+    final assignmentsByShift = <String, List<ShiftAssignmentEntity>>{};
+    for (final row in assignmentsRows) {
+      final neighbor = NeighborEntity.fromMap({
+        'id': row['neighbor_id'],
+        'full_name': row['full_name'],
+        'phone': row['phone'],
+        'gender': row['gender'],
+        'operational_profile': row['operational_profile'],
+        'balance': row['balance'],
+        'is_active': row['is_active'],
+        'notes': row['neighbor_notes'],
+      });
+      final assignment = ShiftAssignmentEntity.fromMap(row, neighbor: neighbor);
+      assignmentsByShift
+          .putIfAbsent(assignment.scheduledShiftId, () => [])
+          .add(assignment);
+    }
+
+    final templatesRows = await db.query(
+      'shift_templates',
+      where: 'id IN ($templatePlaceholders)',
+      whereArgs: templateIds,
+    );
+    final templatesById = {
+      for (final row in templatesRows)
+        row['id'] as String: ShiftTemplateEntity.fromMap(row),
+    };
+
+    return shiftRows.map((row) {
+      return ScheduledShiftEntity.fromMap(
+        row,
+        template: _templateSnapshot(row, templatesById),
+        assignments: assignmentsByShift[row['id'] as String] ?? const [],
+      );
+    }).toList();
+  }
+
+  ShiftTemplateEntity? _templateSnapshot(
+    Map<String, Object?> shift,
+    Map<String, ShiftTemplateEntity> templatesById,
+  ) {
+    final name = shift['template_name'] as String?;
+    final startTime = shift['start_time'] as String?;
+    final endTime = shift['end_time'] as String?;
+    final quota = shift['target_quota'] as int?;
+    final minActive = shift['min_active_profiles'] as int?;
+    final gender = shift['allowed_gender'] as String?;
+    if (name == null ||
+        startTime == null ||
+        endTime == null ||
+        quota == null ||
+        minActive == null ||
+        gender == null) {
+      return templatesById[shift['shift_template_id'] as String];
+    }
+    return ShiftTemplateEntity(
+      id: shift['shift_template_id'] as String,
+      name: name,
+      startTime: startTime,
+      endTime: endTime,
+      allowedGender: AllowedGenderPolicy.fromString(gender),
+      targetQuota: quota,
+      minActiveProfiles: minActive,
+      displayOrder: (shift['display_order'] as int?) ?? 0,
+      isActive: true,
+    );
   }
 
   @override
@@ -131,6 +267,14 @@ class ShiftRepositoryImpl implements IShiftRepository {
         );
       }
       final today = _dateOnly(now());
+      if (!shift.canBePlannedAt(now())) {
+        return const Left(
+          ValidationFailure(
+            'El turno ya comenzó o terminó. Solo se puede auditar; '
+            'no se puede replanificar.',
+          ),
+        );
+      }
       if (shift.date.isBefore(today)) {
         return const Left(
           ValidationFailure(
@@ -737,6 +881,29 @@ class ShiftRepositoryImpl implements IShiftRepository {
             ),
           );
         }
+        if (!shift.canBePlannedAt(now())) {
+          return const Left(
+            ValidationFailure(
+              'Solo se pueden eliminar turnos que todavía no hayan comenzado. '
+              'Si ya ocurrió, audítalo o reabre su auditoría.',
+            ),
+          );
+        }
+        final decidedAssignments = await txn.query(
+          'shift_assignments',
+          columns: ['id'],
+          where: 'scheduled_shift_id = ? AND attendance_status != ?',
+          whereArgs: [shiftId, AttendanceStatus.pendiente.value],
+          limit: 1,
+        );
+        if (decidedAssignments.isNotEmpty) {
+          return const Left(
+            ValidationFailure(
+              'El turno ya tiene asistencia registrada. No se puede eliminar '
+              'sin perder esa decisión.',
+            ),
+          );
+        }
         final ledgerRows = await txn.query(
           'balance_ledger_records',
           columns: ['id'],
@@ -772,6 +939,32 @@ class ShiftRepositoryImpl implements IShiftRepository {
     }
   }
 
+  static const _changeLogFrom = '''
+    FROM schedule_change_log l
+    LEFT JOIN scheduled_shifts s ON s.id = l.shift_id
+    LEFT JOIN shift_templates t ON t.id = s.shift_template_id
+    LEFT JOIN neighbors n ON n.id = l.neighbor_id
+    LEFT JOIN scheduled_shifts ts ON ts.id = l.target_shift_id
+    LEFT JOIN shift_templates tt ON tt.id = ts.shift_template_id
+    LEFT JOIN neighbors tn ON tn.id = l.target_neighbor_id
+  ''';
+
+  static const _changeLogColumns = '''
+    SELECT l.id, l.action, l.shift_id, l.neighbor_id,
+           l.target_shift_id, l.target_neighbor_id, l.reason,
+           l.violations, l.created_at,
+           COALESCE(s.date, l.shift_date) AS shift_date,
+           COALESCE(
+             s.template_name, t.name, l.shift_template_name
+           ) AS shift_template_name,
+           n.full_name AS neighbor_name,
+           COALESCE(ts.date, l.target_shift_date) AS target_shift_date,
+           COALESCE(
+             ts.template_name, tt.name, l.target_shift_template_name
+           ) AS target_shift_template_name,
+           tn.full_name AS target_neighbor_name
+  ''';
+
   @override
   Future<Either<Failure, List<ScheduleChangeLogEntry>>> getChangeLog({
     String? shiftId,
@@ -783,68 +976,111 @@ class ShiftRepositoryImpl implements IShiftRepository {
   }) async {
     try {
       final db = await appDatabase.database;
-      final where = <String>[];
-      final args = <Object?>[];
-
-      if (shiftId != null && shiftId.isNotEmpty) {
-        where.add('(l.shift_id = ? OR l.target_shift_id = ?)');
-        args.addAll([shiftId, shiftId]);
-      }
-      if (neighborId != null && neighborId.isNotEmpty) {
-        where.add('(l.neighbor_id = ? OR l.target_neighbor_id = ?)');
-        args.addAll([neighborId, neighborId]);
-      }
-      if (action != null && action.isNotEmpty) {
-        where.add('l.action = ?');
-        args.add(action);
-      }
-      if (from != null) {
-        where.add("date(l.created_at, 'localtime') >= ?");
-        args.add(_dateOnly(from).toIso8601String().split('T')[0]);
-      }
-      if (to != null) {
-        where.add("date(l.created_at, 'localtime') <= ?");
-        args.add(_dateOnly(to).toIso8601String().split('T')[0]);
-      }
-      final query = search?.trim();
-      if (query != null && query.isNotEmpty) {
-        final like = '%$query%';
-        where.add(
-          '(l.reason LIKE ? OR n.full_name LIKE ? OR tn.full_name LIKE ? '
-          'OR COALESCE(s.template_name, t.name) LIKE ?)',
-        );
-        args.addAll([like, like, like, like]);
-      }
-
-      final rows = await db.rawQuery('''
-        SELECT l.id, l.action, l.shift_id, l.neighbor_id,
-               l.target_shift_id, l.target_neighbor_id, l.reason,
-               l.violations, l.created_at,
-               COALESCE(s.date, l.shift_date) AS shift_date,
-               COALESCE(
-                 s.template_name, t.name, l.shift_template_name
-               ) AS shift_template_name,
-               n.full_name AS neighbor_name,
-               COALESCE(ts.date, l.target_shift_date) AS target_shift_date,
-               COALESCE(
-                 ts.template_name, tt.name, l.target_shift_template_name
-               ) AS target_shift_template_name,
-               tn.full_name AS target_neighbor_name
-        FROM schedule_change_log l
-        LEFT JOIN scheduled_shifts s ON s.id = l.shift_id
-        LEFT JOIN shift_templates t ON t.id = s.shift_template_id
-        LEFT JOIN neighbors n ON n.id = l.neighbor_id
-        LEFT JOIN scheduled_shifts ts ON ts.id = l.target_shift_id
-        LEFT JOIN shift_templates tt ON tt.id = ts.shift_template_id
-        LEFT JOIN neighbors tn ON tn.id = l.target_neighbor_id
-        ${where.isEmpty ? '' : 'WHERE ${where.join(' AND ')}'}
-        ORDER BY l.created_at DESC, l.rowid DESC
-        LIMIT 500
-      ''', args);
+      final filter = _changeLogFilter(
+        shiftId: shiftId,
+        neighborId: neighborId,
+        from: from,
+        to: to,
+        action: action,
+        search: search,
+      );
+      final rows = await db.rawQuery(
+        '$_changeLogColumns $_changeLogFrom ${filter.$1} '
+        'ORDER BY l.created_at DESC, l.rowid DESC LIMIT 500',
+        filter.$2,
+      );
       return Right(rows.map(ScheduleChangeLogEntry.fromMap).toList());
     } catch (e) {
       return Left(DatabaseFailure(e.toString()));
     }
+  }
+
+  @override
+  Future<Either<Failure, ChangeLogPageResult>> getChangeLogPage({
+    String? shiftId,
+    String? neighborId,
+    DateTime? from,
+    DateTime? to,
+    String? action,
+    String? search,
+    int limit = 100,
+    int offset = 0,
+  }) async {
+    try {
+      final db = await appDatabase.database;
+      final filter = _changeLogFilter(
+        shiftId: shiftId,
+        neighborId: neighborId,
+        from: from,
+        to: to,
+        action: action,
+        search: search,
+      );
+      final countRows = await db.rawQuery(
+        'SELECT COUNT(*) AS total $_changeLogFrom ${filter.$1}',
+        filter.$2,
+      );
+      final total = (countRows.first['total'] as num?)?.toInt() ?? 0;
+      final rows = await db.rawQuery(
+        '$_changeLogColumns $_changeLogFrom ${filter.$1} '
+        'ORDER BY l.created_at DESC, l.rowid DESC LIMIT ? OFFSET ?',
+        [...filter.$2, limit, offset],
+      );
+      return Right(
+        ChangeLogPageResult(
+          entries: rows.map(ScheduleChangeLogEntry.fromMap).toList(),
+          total: total,
+        ),
+      );
+    } catch (e) {
+      return Left(DatabaseFailure(e.toString()));
+    }
+  }
+
+  (String, List<Object?>) _changeLogFilter({
+    String? shiftId,
+    String? neighborId,
+    DateTime? from,
+    DateTime? to,
+    String? action,
+    String? search,
+  }) {
+    final where = <String>[];
+    final args = <Object?>[];
+
+    if (shiftId != null && shiftId.isNotEmpty) {
+      where.add(
+        '(l.shift_id = ? OR l.target_shift_id = ? '
+        'OR l.shift_snapshot_id = ? OR l.target_shift_snapshot_id = ?)',
+      );
+      args.addAll([shiftId, shiftId, shiftId, shiftId]);
+    }
+    if (neighborId != null && neighborId.isNotEmpty) {
+      where.add('(l.neighbor_id = ? OR l.target_neighbor_id = ?)');
+      args.addAll([neighborId, neighborId]);
+    }
+    if (action != null && action.isNotEmpty) {
+      where.add('l.action = ?');
+      args.add(action);
+    }
+    if (from != null) {
+      where.add("date(l.created_at, 'localtime') >= ?");
+      args.add(_dateOnly(from).toIso8601String().split('T')[0]);
+    }
+    if (to != null) {
+      where.add("date(l.created_at, 'localtime') <= ?");
+      args.add(_dateOnly(to).toIso8601String().split('T')[0]);
+    }
+    final query = search?.trim();
+    if (query != null && query.isNotEmpty) {
+      final like = '%$query%';
+      where.add(
+        '(l.reason LIKE ? OR n.full_name LIKE ? OR tn.full_name LIKE ? '
+        'OR COALESCE(s.template_name, t.name) LIKE ?)',
+      );
+      args.addAll([like, like, like, like]);
+    }
+    return (where.isEmpty ? '' : 'WHERE ${where.join(' AND ')}', args);
   }
 
   Future<AssignmentChangeEvaluation> _evaluateAssignmentChange(
@@ -876,6 +1112,17 @@ class ShiftRepositoryImpl implements IShiftRepository {
       );
     }
     final today = _dateOnly(now());
+    if (!primary.canBePlannedAt(now())) {
+      return AssignmentChangeEvaluation(
+        request: request,
+        violations: const [
+          RuleViolation.hard(
+            RuleViolationCode.pastShiftLocked,
+            'El turno ya comenzó o terminó. Solo se puede auditar.',
+          ),
+        ],
+      );
+    }
     if (primary.date.isBefore(today)) {
       return AssignmentChangeEvaluation(
         request: request,
@@ -909,6 +1156,17 @@ class ShiftRepositoryImpl implements IShiftRepository {
             RuleViolation.hard(
               RuleViolationCode.shiftAudited,
               'El turno destino ya está auditado.',
+            ),
+          ],
+        );
+      }
+      if (!target.canBePlannedAt(now())) {
+        return AssignmentChangeEvaluation(
+          request: request,
+          violations: const [
+            RuleViolation.hard(
+              RuleViolationCode.pastShiftLocked,
+              'El turno destino ya comenzó o terminó.',
             ),
           ],
         );
@@ -1555,76 +1813,44 @@ class ShiftRepositoryImpl implements IShiftRepository {
   DateTime _dateOnly(DateTime date) =>
       DateTime(date.year, date.month, date.day);
 
-  // Helpers
-  Future<List<ShiftAssignmentEntity>> _getAssignmentsForShift(
-    Database db,
-    String shiftId,
-  ) async {
-    final result = await db.rawQuery(
-      '''
-      SELECT a.*, n.full_name, n.phone, n.gender, n.operational_profile, n.balance, n.is_active, n.notes as neighbor_notes
-      FROM shift_assignments a
-      JOIN neighbors n ON a.neighbor_id = n.id
-      WHERE a.scheduled_shift_id = ?
-      ORDER BY n.full_name COLLATE NOCASE
-    ''',
-      [shiftId],
+  String _dateString(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-'
+      '${date.month.toString().padLeft(2, '0')}-'
+      '${date.day.toString().padLeft(2, '0')}';
+
+  bool _hasEndedAt(
+    String date,
+    String? startTime,
+    String? endTime,
+    DateTime clock,
+  ) {
+    final day = DateTime.parse(date);
+    final startParts = (startTime ?? '00:00').split(':');
+    final endParts = (endTime ?? '00:00').split(':');
+    final start = DateTime(
+      day.year,
+      day.month,
+      day.day,
+      int.tryParse(startParts.first) ?? 0,
+      startParts.length > 1 ? int.tryParse(startParts[1]) ?? 0 : 0,
     );
-
-    return result.map((map) {
-      final neighbor = NeighborEntity.fromMap({
-        'id': map['neighbor_id'],
-        'full_name': map['full_name'],
-        'phone': map['phone'],
-        'gender': map['gender'],
-        'operational_profile': map['operational_profile'],
-        'balance': map['balance'],
-        'is_active': map['is_active'],
-        'notes': map['neighbor_notes'],
-      });
-      return ShiftAssignmentEntity.fromMap(map, neighbor: neighbor);
-    }).toList();
-  }
-
-  Future<ShiftTemplateEntity?> _templateForShift(
-    Database db,
-    Map<String, Object?> shift,
-  ) async {
-    final name = shift['template_name'] as String?;
-    final startTime = shift['start_time'] as String?;
-    final endTime = shift['end_time'] as String?;
-    final quota = shift['target_quota'] as int?;
-    final minActive = shift['min_active_profiles'] as int?;
-    final gender = shift['allowed_gender'] as String?;
-    if (name == null ||
-        startTime == null ||
-        endTime == null ||
-        quota == null ||
-        minActive == null ||
-        gender == null) {
-      return _getTemplateById(db, shift['shift_template_id'] as String);
+    var end = DateTime(
+      day.year,
+      day.month,
+      day.day,
+      int.tryParse(endParts.first) ?? 0,
+      endParts.length > 1 ? int.tryParse(endParts[1]) ?? 0 : 0,
+    );
+    if (!end.isAfter(start)) {
+      end = DateTime(
+        day.year,
+        day.month,
+        day.day + 1,
+        int.tryParse(endParts.first) ?? 0,
+        endParts.length > 1 ? int.tryParse(endParts[1]) ?? 0 : 0,
+      );
     }
-    return ShiftTemplateEntity(
-      id: shift['shift_template_id'] as String,
-      name: name,
-      startTime: startTime,
-      endTime: endTime,
-      allowedGender: AllowedGenderPolicy.fromString(gender),
-      targetQuota: quota,
-      minActiveProfiles: minActive,
-      displayOrder: 0,
-      isActive: true,
-    );
-  }
-
-  Future<ShiftTemplateEntity?> _getTemplateById(Database db, String id) async {
-    final result = await db.query(
-      'shift_templates',
-      where: 'id = ?',
-      whereArgs: [id],
-    );
-    if (result.isNotEmpty) return ShiftTemplateEntity.fromMap(result.first);
-    return null;
+    return !clock.isBefore(end);
   }
 }
 
@@ -1693,6 +1919,10 @@ class _ShiftContext {
   }
 
   bool hasEnded(DateTime clock) => !clock.isBefore(endsAt);
+
+  /// Planning operations are only legal before the shift starts. Once it is in
+  /// progress, only the audit/reopen flow may touch it.
+  bool canBePlannedAt(DateTime clock) => startsAt.isAfter(clock);
 
   factory _ShiftContext.fromRow(Map<String, Object?> row) {
     return _ShiftContext(

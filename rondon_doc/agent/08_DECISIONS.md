@@ -296,3 +296,23 @@
 - **Status:** accepted and implemented behind build-time OAuth config.
 - **Decision:** installed-app OAuth loopback flow (`googleapis_auth`), `drive.appdata` scope, one rolling `rondon-backup.json`, tokens in `flutter_secure_storage`. Upload on launch at most once per day or forced; restore replaces all data. No multi-device sync.
 - **Consequences:** builds without `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` show Drive as not configured; production needs OAuth consent/privacy policy and a published client.
+
+### D-034 - Planning is locked at shift start, not at midnight
+
+- **Status:** accepted and implemented after the second audit.
+- **Decision:** `executeSubstitution`, manual add/remove/move/swap, shift deletion and neighbor deactivation only operate while `startsAt.isAfter(now)`. Exceptions only accept dates after today. UI offers "Ajustar" only before start; after that only "Auditar".
+- **Why:** a shift that already ended today could be deleted or replanned, bypassing the audit and ledger.
+- **Consequences:** S-01; fixed-clock tests for ended/in-progress shifts.
+
+### D-035 - Change-log snapshot identity and display order
+
+- **Status:** accepted and implemented (v9).
+- **Decision:** `schedule_change_log` stores `shift_snapshot_id` and `target_shift_snapshot_id` independent of the nullable live FK. `scheduled_shifts` stores `display_order`. Exceptions get a normalized unique index.
+- **Why:** history must remain filterable after deletion, calendar order must be stable, and global/specific exceptions must not overlap.
+- **Consequences:** S-02/S-08/S-11/S-17; migration v9.
+
+### D-036 - Pending audits are queried, not reconstructed from all history
+
+- **Status:** accepted and implemented after the second audit.
+- **Decision:** `getPendingAudits(limit, offset)` returns a page plus total using non-audited shifts only; shift hydration batches assignments and templates. Dashboard and reminders use it.
+- **Consequences:** S-03; 300-shift probe went from 188 ms to 25 ms.

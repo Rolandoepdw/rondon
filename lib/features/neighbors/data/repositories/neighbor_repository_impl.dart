@@ -64,7 +64,7 @@ class NeighborRepositoryImpl implements INeighborRepository {
   Future<Either<Failure, void>> createNeighbor(NeighborEntity neighbor) async {
     try {
       final db = await appDatabase.database;
-      AppLogger.create('NEIGHBORS', 'Creating neighbor: ${neighbor.fullName}');
+      AppLogger.create('NEIGHBORS', 'Creating neighbor ${neighbor.id}');
       await db.insert('neighbors', neighbor.toMap());
       return const Right(null);
     } catch (e) {
@@ -101,30 +101,56 @@ class NeighborRepositoryImpl implements INeighborRepository {
       final db = await appDatabase.database;
       return await db.transaction<Either<Failure, void>>((txn) async {
         if (!isActive) {
+          final clock = now();
           final rows = await txn.rawQuery(
             '''
-            SELECT s.id AS shift_id, a.attendance_status
+            SELECT s.id AS shift_id, s.date, s.status,
+                   COALESCE(s.start_time, t.start_time) AS start_time,
+                   a.attendance_status
             FROM scheduled_shifts s
             JOIN shift_assignments a ON a.scheduled_shift_id = s.id
-            WHERE a.neighbor_id = ? AND s.date >= ?
+            LEFT JOIN shift_templates t ON t.id = s.shift_template_id
+            WHERE a.neighbor_id = ?
             ORDER BY s.date ASC
           ''',
-            [id, _dateString(now())],
+            [id],
           );
-          final decided = rows.where(
-            (row) => row['attendance_status'] != 'PENDIENTE',
-          );
-          if (decided.isNotEmpty) {
+
+          final removable = <String>[];
+          var blocked = false;
+          for (final row in rows) {
+            final isAudited = row['status'] == 'AUDITADO';
+            final pending = row['attendance_status'] == 'PENDIENTE';
+            final startsAt = _startsAt(
+              row['date'] as String,
+              row['start_time'] as String?,
+            );
+            if (isAudited) {
+              // A closed audit must stay complete. Legacy pending rows in an
+              // audited shift block the deactivation instead of being removed.
+              if (pending) blocked = true;
+              continue;
+            }
+            if (!pending) {
+              blocked = true;
+              continue;
+            }
+            if (startsAt.isAfter(clock)) {
+              removable.add(row['shift_id'] as String);
+            } else {
+              blocked = true;
+            }
+          }
+          if (blocked) {
             return const Left(
               ValidationFailure(
-                'El vecino tiene asistencia registrada en un turno futuro. '
-                'Regulariza ese turno antes de darle de baja.',
+                'El vecino tiene un turno en curso, terminado o con asistencia '
+                'registrada. Audítalo o corrígelo antes de darle de baja.',
               ),
             );
           }
 
-          for (final row in rows) {
-            final shiftId = row['shift_id'] as String;
+          for (final shiftId in removable) {
             await writeChangeLog(
               txn,
               action: ChangeLogAction.remove,
@@ -165,19 +191,45 @@ class NeighborRepositoryImpl implements INeighborRepository {
   Future<Either<Failure, int>> countFutureAssignments(String neighborId) async {
     try {
       final db = await appDatabase.database;
+      final clock = now();
       final rows = await db.rawQuery(
         '''
-        SELECT COUNT(*) AS total
+        SELECT s.date, s.status, a.attendance_status,
+               COALESCE(s.start_time, t.start_time) AS start_time
         FROM scheduled_shifts s
         JOIN shift_assignments a ON a.scheduled_shift_id = s.id
-        WHERE a.neighbor_id = ? AND s.date >= ?
+        LEFT JOIN shift_templates t ON t.id = s.shift_template_id
+        WHERE a.neighbor_id = ?
       ''',
-        [neighborId, _dateString(now())],
+        [neighborId],
       );
-      return Right(rows.first['total'] as int);
+      final future = rows.where((row) {
+        if (row['status'] == 'AUDITADO' ||
+            row['attendance_status'] != 'PENDIENTE') {
+          return false;
+        }
+        final startsAt = _startsAt(
+          row['date'] as String,
+          row['start_time'] as String?,
+        );
+        return startsAt.isAfter(clock);
+      }).length;
+      return Right(future);
     } catch (e) {
       return Left(DatabaseFailure(e.toString()));
     }
+  }
+
+  DateTime _startsAt(String date, String? startTime) {
+    final day = DateTime.parse(date);
+    final parts = (startTime ?? '00:00').split(':');
+    return DateTime(
+      day.year,
+      day.month,
+      day.day,
+      int.tryParse(parts.first) ?? 0,
+      parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0,
+    );
   }
 
   @override
@@ -262,9 +314,4 @@ class NeighborRepositoryImpl implements INeighborRepository {
     final withZone = normalized.endsWith('Z') ? normalized : '${normalized}Z';
     return DateTime.parse(withZone).toLocal();
   }
-
-  String _dateString(DateTime date) =>
-      '${date.year.toString().padLeft(4, '0')}-'
-      '${date.month.toString().padLeft(2, '0')}-'
-      '${date.day.toString().padLeft(2, '0')}';
 }

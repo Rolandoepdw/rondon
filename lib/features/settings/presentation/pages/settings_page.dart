@@ -442,7 +442,11 @@ class _SettingsPageState extends State<SettingsPage> {
               (_) async {
                 await _refreshAllCubits();
                 messenger.showSnackBar(
-                  const SnackBar(content: Text('Copia importada.')),
+                  const SnackBar(
+                    content: Text(
+                      'Copia importada. Se guardó una copia del estado anterior.',
+                    ),
+                  ),
                 );
               },
             );
@@ -544,7 +548,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 await _refreshAllCubits();
                 messenger.showSnackBar(
                   const SnackBar(
-                    content: Text('Copia restaurada desde Drive.'),
+                    content: Text(
+                      'Copia restaurada desde Drive. Se guardó una copia del estado anterior.',
+                    ),
                   ),
                 );
               },
@@ -662,7 +668,11 @@ class _SettingsPageState extends State<SettingsPage> {
               (_) async {
                 await _refreshAllCubits();
                 messenger.showSnackBar(
-                  const SnackBar(content: Text('Copia restaurada.')),
+                  const SnackBar(
+                    content: Text(
+                      'Copia restaurada. Se guardó una copia del estado anterior.',
+                    ),
+                  ),
                 );
               },
             );
@@ -731,8 +741,7 @@ class _SettingsPageState extends State<SettingsPage> {
     context.read<NeighborsCubit>().loadNeighbors();
     context.read<BaseSquadsCubit>().loadBaseSquads();
     context.read<ShiftTemplatesCubit>().loadShiftTemplates();
-    context.read<ShiftsCubit>().loadDashboard();
-    await sl<ReminderCoordinator>().reschedule();
+    await context.read<ShiftsCubit>().refreshAll();
     await _loadSettings();
   }
 

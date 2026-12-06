@@ -4,8 +4,10 @@ import 'dart:developer' as dev;
 
 class WhatsAppService {
   Future<void> sendIndividualMessage(String phone, String message) async {
-    // Sanitizar teléfono
-    final cleanPhone = phone.replaceAll(RegExp(r'[^0-9]'), '');
+    final cleanPhone = normalizeWhatsAppPhone(phone);
+    if (cleanPhone.isEmpty) {
+      throw Exception('El teléfono no tiene un número válido.');
+    }
     final uri = Uri.parse(
       'https://wa.me/$cleanPhone?text=${Uri.encodeComponent(message)}',
     );
@@ -39,4 +41,24 @@ class WhatsAppService {
       }
     }
   }
+}
+
+/// Normalizes a local Spanish number to the international digits used by
+/// wa.me. `+34 555 123 456`, `0034...` and `555123456` all become
+/// `34555123456`.
+String normalizeWhatsAppPhone(
+  String phone, {
+  String defaultCountryCode = '34',
+}) {
+  var digits = phone.replaceAll(RegExp(r'[^0-9+]'), '');
+  if (digits.startsWith('+')) {
+    return digits.substring(1);
+  }
+  if (digits.startsWith('00')) {
+    return digits.substring(2);
+  }
+  if (digits.length == 9) {
+    return '$defaultCountryCode$digits';
+  }
+  return digits;
 }

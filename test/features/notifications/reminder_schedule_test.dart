@@ -53,26 +53,23 @@ void main() {
     final now = DateTime(2026, 12, 5, 7);
     final today = DateTime(2026, 12, 5);
     final tomorrow = DateTime(2026, 12, 6);
-    final pending = [
-      shift('p1', DateTime(2026, 12, 4)),
-      shift('p2', DateTime(2026, 12, 3)),
-    ];
 
     final requests = builder.build(
       now: now,
       shifts: [shift('s1', today), shift('s2', tomorrow)],
-      pendingAudits: pending,
+      pendingAuditCount: 2,
       morningTime: '08:00',
       eveningTime: '20:00',
       morningEnabled: true,
       eveningEnabled: true,
     );
 
-    expect(requests.length, 3);
+    expect(requests.length, 9);
     expect(requests[0].scheduledAt, DateTime(2026, 12, 5, 8));
     expect(requests[0].body, contains('2 guardias'));
     expect(requests[1].scheduledAt, DateTime(2026, 12, 5, 20));
-    expect(requests[2].scheduledAt, DateTime(2026, 12, 6, 20));
+    expect(requests[2].scheduledAt, DateTime(2026, 12, 6, 8));
+    expect(requests[3].scheduledAt, DateTime(2026, 12, 6, 20));
     expect(requests[1].body, contains('Ana'));
     expect(
       requests.map((request) => request.id).toSet().length,
@@ -84,21 +81,28 @@ void main() {
     final requests = builder.build(
       now: DateTime(2026, 12, 5, 21),
       shifts: [shift('s1', DateTime(2026, 12, 5))],
-      pendingAudits: [shift('p1', DateTime(2026, 12, 4))],
+      pendingAuditCount: 1,
       morningTime: '08:00',
       eveningTime: '20:00',
       morningEnabled: true,
       eveningEnabled: true,
     );
 
-    expect(requests, isEmpty);
+    expect(requests.length, 6);
+    expect(requests.every((request) => request.scheduledAt.hour == 8), true);
+    expect(
+      requests.every(
+        (request) => request.scheduledAt.isAfter(DateTime(2026, 12, 5, 21)),
+      ),
+      true,
+    );
   });
 
   test('respects disabled reminders and empty data', () {
     final requests = builder.build(
       now: DateTime(2026, 12, 5, 7),
       shifts: [shift('s1', DateTime(2026, 12, 5))],
-      pendingAudits: [shift('p1', DateTime(2026, 12, 4))],
+      pendingAuditCount: 1,
       morningTime: '08:00',
       eveningTime: '20:00',
       morningEnabled: false,
@@ -110,7 +114,7 @@ void main() {
     final noAudits = builder.build(
       now: DateTime(2026, 12, 5, 7),
       shifts: [],
-      pendingAudits: [],
+      pendingAuditCount: 0,
       morningTime: '08:00',
       eveningTime: '20:00',
       morningEnabled: true,

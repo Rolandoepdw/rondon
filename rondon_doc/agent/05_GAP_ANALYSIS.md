@@ -253,5 +253,29 @@ found real defects. The response is in `revisions/09_RESPUESTA_AGENTE.md`.
 - [x] Template snapshots, audit reopen, full change log, exceptions, backup,
   shift delete and neighbor deactivation landed.
 - [x] `flutter analyze` clean.
-- [x] Full test suite green (79 tests).
+- [x] Full test suite green (91 tests).
 - [x] Windows build/run verified after the final commit.
+
+## Second audit remediation (2026-12-06)
+
+| ID | Status | Fix |
+| :--- | :--- | :--- |
+| S-01 | FIXED | Planning locked at `startsAt`; exceptions future-only; delete/deactivation guarded. |
+| S-02 | FIXED | Nullable `shift_id` + `shift_snapshot_id`; history reads after deletion. |
+| S-03 | FIXED | Batched shift hydration + `getPendingAudits(limit, offset)`; reschedule after `runApp`. |
+| S-04 | FIXED | `ensureSettingsDefaults` on restore and insert-on-missing toggles. |
+| S-05 | FIXED | Seven morning reminders in the window. |
+| S-06 | FIXED | `refreshAll()` after deactivation, exceptions, restore and seed. |
+| S-07 | FIXED | Paginated change log with total. |
+| S-08 | FIXED | `display_order` snapshot (v9). |
+| S-09 | FIXED | v2→v3 consolidates assignments/ledger. |
+| S-10 | FIXED | Path resolver accepts a temporary base; test is hermetic. |
+| S-11 | FIXED | Normalized unique exception index and global/specific validation. |
+| S-12 | FIXED | Pre-restore backup. |
+| S-13/S-14 | FIXED | Delete/deactivation block decided or audited legacy attendance. |
+| S-15 | FIXED | Generation concurrency guard. |
+| S-16 | FIXED | Calendar range refresh. |
+| S-17 | FIXED | Snapshot-id filter. |
+| S-18 | PARTIAL | v2 fixture added; v1/v3/v4/v6/v7 fixtures still pending. |
+| S-19/S-20/S-21 | FIXED | Test comment, exception copy, E.164 normalization. |
+| S-22 | PARTIAL | Neighbor-name log removed; raw SQLite domain mapping pending. |

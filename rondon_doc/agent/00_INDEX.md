@@ -50,13 +50,10 @@ When work happens:
 
 ## Current iteration
 
-- **Iteration:** Reliability, notifications and cloud backup (schema v8).
-- **Goal:** preserve history across deletes, guide deactivation/exception cleanup,
-  implement real local reminders, export/import to files and Google Drive backup.
-- **Status:** all selected decisions landed. Notifications use OS scheduling and
-  `EN_CURSO` is derived. Google Drive is backup-only and needs build-time OAuth
-  credentials. Linux has no scheduler.
-- **Review response:** `rondon_doc/revisions/09_RESPUESTA_AGENTE.md`.
+- **Iteration:** Second audit remediation (schema v9).
+- **Goal:** close the temporal-boundary and history-null defects, reduce startup/history load, fix backup defaults, paginate history and harden deactivation/exceptions.
+- **Status:** S-01/S-02 and all P1 closed; most P2/P3 closed. S-18 (complete migration fixtures) and S-22 (domain error mapping) remain partial.
+- **Review response:** `rondon_doc/revisions/2026-12-06_segunda_auditoria/09_RESPUESTA_AGENTE.md`.
 - **Non-goal for this iteration:** public/user documentation rewrite, cloud sync,
   multi-user, automatic push notifications.
 

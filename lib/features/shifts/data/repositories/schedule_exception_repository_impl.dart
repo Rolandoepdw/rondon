@@ -10,8 +10,12 @@ import 'package:rondon/features/shifts/domain/repositories/schedule_exception_re
 
 class ScheduleExceptionRepositoryImpl implements IScheduleExceptionRepository {
   final AppDatabase appDatabase;
+  final DateTime Function() now;
 
-  ScheduleExceptionRepositoryImpl({required this.appDatabase});
+  ScheduleExceptionRepositoryImpl({
+    required this.appDatabase,
+    DateTime Function()? now,
+  }) : now = now ?? DateTime.now;
 
   @override
   Future<Either<Failure, List<ScheduleExceptionEntity>>> getExceptions(
@@ -158,15 +162,17 @@ class ScheduleExceptionRepositoryImpl implements IScheduleExceptionRepository {
   ) async {
     final rows = await db.query(
       'schedule_exceptions',
-      where: exception.shiftTemplateId == null
-          ? 'date = ? AND shift_template_id IS NULL'
-          : 'date = ? AND shift_template_id = ?',
-      whereArgs: exception.shiftTemplateId == null
-          ? [_dateString(exception.date)]
-          : [_dateString(exception.date), exception.shiftTemplateId],
-      limit: 1,
+      where: 'date = ?',
+      whereArgs: [_dateString(exception.date)],
     );
-    return rows.isNotEmpty;
+    // A global exception and a template-specific exception for the same date
+    // overlap. Reject either direction instead of relying on the operator.
+    return rows.any(
+      (row) =>
+          exception.shiftTemplateId == null ||
+          row['shift_template_id'] == null ||
+          row['shift_template_id'] == exception.shiftTemplateId,
+    );
   }
 
   Future<ScheduleExceptionPreview> _preview(
@@ -174,6 +180,19 @@ class ScheduleExceptionRepositoryImpl implements IScheduleExceptionRepository {
     required DateTime date,
     String? shiftTemplateId,
   }) async {
+    final target = DateTime(date.year, date.month, date.day);
+    final clock = now();
+    final today = DateTime(clock.year, clock.month, clock.day);
+    if (!target.isAfter(today)) {
+      return const ScheduleExceptionPreview(
+        safeShiftIds: [],
+        blockedCount: 1,
+        blockedReason:
+            'Las excepciones solo se pueden crear para fechas futuras. '
+            'Para una fecha pasada o de hoy, audita o corrige los turnos.',
+      );
+    }
+
     final where = StringBuffer('s.date = ?');
     final args = <Object?>[_dateString(date)];
     if (shiftTemplateId != null) {

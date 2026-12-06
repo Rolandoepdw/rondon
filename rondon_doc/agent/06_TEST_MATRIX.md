@@ -43,8 +43,13 @@ SQLite file.
 | `T-NOTIF-02` | `test/integration/reminder_coordinator_integration_test.dart` | coordinator schedules pending audits and tonight, clears when disabled |
 | `T-BACKUP-02` | `test/integration/v6_product_decisions_integration_test.dart` | export to a chosen file and import back |
 | `T-DRIVE-01` | `test/core/services/google_drive_service_test.dart` | Drive degrades safely when OAuth is not configured |
+| `T-SEC-01` | `test/integration/temporal_boundary_integration_test.dart` | ended/in-progress shifts cannot be replanned, deleted or deactivated |
+| `T-SEC-02` | `test/database/v2_migration_test.dart` | v2 duplicates consolidate assignments and ledger |
+| `T-SEC-03` | `test/integration/v6_product_decisions_integration_test.dart` | old backup without notification keys gets defaults |
+| `T-SEC-04` | `test/integration/v7_integrity_integration_test.dart` | history pagination, deleted-shift history and display order |
+| `T-SEC-05` | `test/core/services/whatsapp_service_test.dart` | E.164 phone normalization |
 
-Current suite: **79 tests**, `flutter analyze` clean.
+Current suite: **91 tests**, `flutter analyze` clean.
 
 ## Test layers
 

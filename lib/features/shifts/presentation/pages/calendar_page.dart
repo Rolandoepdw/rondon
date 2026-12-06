@@ -346,7 +346,7 @@ class _CalendarPageState extends State<CalendarPage> {
                       : null,
                   onAdjust:
                       shift.status == ShiftStatus.auditado ||
-                          !_isPast(shift.date)
+                          shift.startsAt.isAfter(DateTime.now())
                       ? () => context.showThemedBottomSheet(
                           child: ShiftEditorSheet(shift: shift),
                         )
@@ -362,11 +362,6 @@ class _CalendarPageState extends State<CalendarPage> {
 
   bool _isSameMonth(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month;
-
-  bool _isPast(DateTime date) {
-    final now = DateTime.now();
-    return date.isBefore(DateTime(now.year, now.month, now.day));
-  }
 
   bool _canAudit(ScheduledShiftEntity shift) {
     final now = DateTime.now();

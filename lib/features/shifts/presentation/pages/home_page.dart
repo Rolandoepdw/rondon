@@ -319,7 +319,7 @@ class HomePage extends StatelessWidget {
                   ),
                 ),
                 _CountPill(
-                  count: pending.length,
+                  count: state.pendingAuditTotal,
                   label: 'abiertas',
                   color: AppColors.error,
                 ),
@@ -328,12 +328,12 @@ class HomePage extends StatelessWidget {
           ),
           for (final shift in visible)
             _PendingRow(shift: shift, onTap: () => _openAudit(context, shift)),
-          if (pending.length > visible.length) ...[
+          if (state.pendingAuditTotal > visible.length) ...[
             const SizedBox(height: AppSizes.xs),
             TextButton.icon(
-              onPressed: () => _showAllPending(context, pending),
+              onPressed: () => _showAllPending(context),
               icon: const Icon(Icons.unfold_more, size: 18),
-              label: Text('Ver las ${pending.length} pendientes'),
+              label: Text('Ver las ${state.pendingAuditTotal} pendientes'),
             ),
           ],
         ],
@@ -346,10 +346,10 @@ class HomePage extends StatelessWidget {
         .push(MaterialPageRoute(builder: (_) => AuditShiftPage(shift: shift)));
   }
 
-  void _showAllPending(
-    BuildContext context,
-    List<ScheduledShiftEntity> pending,
-  ) {
+  Future<void> _showAllPending(BuildContext context) async {
+    await context.read<ShiftsCubit>().loadPendingAudits(limit: 200);
+    if (!context.mounted) return;
+    final pending = context.read<ShiftsCubit>().state.pendingAuditShifts;
     context.showThemedBottomSheet(
       child: SafeArea(
         top: false,
@@ -432,8 +432,7 @@ class _ShiftTicket extends StatelessWidget {
     final deficit = shift.isCoverageDeficit;
     final audited = shift.status == ShiftStatus.auditado;
     final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final canAdjust = audited || !shift.date.isBefore(today);
+    final canAdjust = audited || shift.startsAt.isAfter(now);
     final canAudit = !audited && shift.hasEnded(DateTime.now());
 
     return AppCard(

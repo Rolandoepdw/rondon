@@ -191,12 +191,18 @@ class SettingsRepositoryImpl implements ISettingsRepository {
   Future<Either<Failure, void>> _setBool(String key, bool value) async {
     try {
       final db = await appDatabase.database;
-      await db.update(
+      final updated = await db.update(
         'app_settings',
         {'value': value ? '1' : '0'},
         where: 'key = ?',
         whereArgs: [key],
       );
+      if (updated == 0) {
+        await db.insert('app_settings', {
+          'key': key,
+          'value': value ? '1' : '0',
+        });
+      }
       return const Right(null);
     } catch (e) {
       return Left(DatabaseFailure(e.toString()));

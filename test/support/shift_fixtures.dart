@@ -6,12 +6,14 @@ Future<void> insertTemplate(
   int quota = 1,
   int minActive = 1,
   String policy = 'MIXED',
+  String startTime = '20:00',
+  String endTime = '00:00',
 }) async {
   await db.insert('shift_templates', {
     'id': id,
     'name': 'Turno $id',
-    'start_time': '20:00',
-    'end_time': '00:00',
+    'start_time': startTime,
+    'end_time': endTime,
     'allowed_gender': policy,
     'target_quota': quota,
     'min_active_profiles': minActive,

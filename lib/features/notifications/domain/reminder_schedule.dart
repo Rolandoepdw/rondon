@@ -37,7 +37,7 @@ class ReminderScheduleBuilder {
   List<ReminderRequest> build({
     required DateTime now,
     required List<ScheduledShiftEntity> shifts,
-    required List<ScheduledShiftEntity> pendingAudits,
+    required int pendingAuditCount,
     required String morningTime,
     required String eveningTime,
     required bool morningEnabled,
@@ -49,24 +49,27 @@ class ReminderScheduleBuilder {
     final morning = _parseTime(morningTime, fallbackHour: 8);
     final evening = _parseTime(eveningTime, fallbackHour: 20);
 
-    if (morningEnabled && pendingAudits.isNotEmpty) {
-      final at = DateTime(
-        today.year,
-        today.month,
-        today.day,
-        morning.$1,
-        morning.$2,
-      );
-      if (at.isAfter(now)) {
-        final count = pendingAudits.length;
+    if (morningEnabled && pendingAuditCount > 0) {
+      for (var offset = 0; offset < days; offset++) {
+        final day = DateTime(today.year, today.month, today.day + offset);
+        final at = DateTime(
+          day.year,
+          day.month,
+          day.day,
+          morning.$1,
+          morning.$2,
+        );
+        if (!at.isAfter(now)) continue;
         requests.add(
           ReminderRequest(
-            id: reminderId(today, morning: true),
+            id: reminderId(day, morning: true),
             scheduledAt: at,
             title: 'Auditorías pendientes',
-            body: count == 1
-                ? 'Tienes 1 guardia pasada por cerrar.'
-                : 'Tienes $count guardias pasadas por cerrar.',
+            body: offset == 0
+                ? (pendingAuditCount == 1
+                      ? 'Tienes 1 guardia pasada por cerrar.'
+                      : 'Tienes $pendingAuditCount guardias pasadas por cerrar.')
+                : 'Revisa si tienes guardias pasadas por cerrar.',
             payload: 'audits',
           ),
         );

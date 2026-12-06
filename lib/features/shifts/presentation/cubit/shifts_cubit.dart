@@ -20,6 +20,7 @@ class ShiftsState extends Equatable {
   final List<ScheduledShiftEntity> todayShifts;
   final List<ScheduledShiftEntity> rangeShifts;
   final List<ScheduledShiftEntity> pendingAuditShifts;
+  final int pendingAuditTotal;
   final List<NeighborCandidate> replacementCandidates;
   final bool dashboardLoading;
   final bool rangeLoading;
@@ -34,6 +35,7 @@ class ShiftsState extends Equatable {
     this.todayShifts = const [],
     this.rangeShifts = const [],
     this.pendingAuditShifts = const [],
+    this.pendingAuditTotal = 0,
     this.replacementCandidates = const [],
     this.dashboardLoading = false,
     this.rangeLoading = false,
@@ -52,6 +54,7 @@ class ShiftsState extends Equatable {
     List<ScheduledShiftEntity>? todayShifts,
     List<ScheduledShiftEntity>? rangeShifts,
     List<ScheduledShiftEntity>? pendingAuditShifts,
+    int? pendingAuditTotal,
     List<NeighborCandidate>? replacementCandidates,
     bool? dashboardLoading,
     bool? rangeLoading,
@@ -69,6 +72,7 @@ class ShiftsState extends Equatable {
       todayShifts: todayShifts ?? this.todayShifts,
       rangeShifts: rangeShifts ?? this.rangeShifts,
       pendingAuditShifts: pendingAuditShifts ?? this.pendingAuditShifts,
+      pendingAuditTotal: pendingAuditTotal ?? this.pendingAuditTotal,
       replacementCandidates: clearCandidates
           ? const []
           : (replacementCandidates ?? this.replacementCandidates),
@@ -92,6 +96,7 @@ class ShiftsState extends Equatable {
     todayShifts,
     rangeShifts,
     pendingAuditShifts,
+    pendingAuditTotal,
     replacementCandidates,
     dashboardLoading,
     rangeLoading,
@@ -135,18 +140,10 @@ class ShiftsCubit extends Cubit<ShiftsState> {
     emit(state.copyWith(dashboardLoading: true, clearError: true));
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final yesterday = DateTime(today.year, today.month, today.day - 1);
-    // Do not hide old pending audits behind an arbitrary 45-day window.
-    final historyStart = DateTime(2000);
 
-    final results = await Future.wait([
-      repository.getShiftsByDateRange(today, today),
-      repository.getShiftsByDateRange(historyStart, yesterday),
-    ]);
+    final todayResult = await repository.getShiftsByDateRange(today, today);
+    final pendingResult = await repository.getPendingAudits(limit: 7);
     if (request != _dashboardRequest || isClosed) return;
-
-    final todayResult = results[0];
-    final pastResult = results[1];
 
     if (todayResult.isLeft()) {
       emit(
@@ -160,11 +157,11 @@ class ShiftsCubit extends Cubit<ShiftsState> {
       );
       return;
     }
-    if (pastResult.isLeft()) {
+    if (pendingResult.isLeft()) {
       emit(
         state.copyWith(
           dashboardLoading: false,
-          errorMessage: pastResult.fold(
+          errorMessage: pendingResult.fold(
             (failure) => failure.message,
             (_) => null,
           ),
@@ -174,19 +171,32 @@ class ShiftsCubit extends Cubit<ShiftsState> {
     }
 
     final todayShifts = todayResult.getOrElse(() => []);
-    final pastShifts = pastResult.getOrElse(() => []);
-    final pending =
-        pastShifts
-            .where((shift) => shift.status != ShiftStatus.auditado)
-            .toList()
-          ..sort((a, b) => b.date.compareTo(a.date));
+    final pendingPage = pendingResult.getOrElse(
+      () => const PendingAuditPage(shifts: [], total: 0),
+    );
 
     emit(
       state.copyWith(
         dashboardLoading: false,
         todayShifts: todayShifts,
-        pendingAuditShifts: pending,
+        pendingAuditShifts: pendingPage.shifts,
+        pendingAuditTotal: pendingPage.total,
         clearError: true,
+      ),
+    );
+  }
+
+  Future<void> loadPendingAudits({int limit = 200}) async {
+    final result = await repository.getPendingAudits(limit: limit);
+    if (isClosed) return;
+    result.fold(
+      (failure) => emit(state.copyWith(errorMessage: failure.message)),
+      (page) => emit(
+        state.copyWith(
+          pendingAuditShifts: page.shifts,
+          pendingAuditTotal: page.total,
+          clearError: true,
+        ),
       ),
     );
   }
@@ -218,32 +228,44 @@ class ShiftsCubit extends Cubit<ShiftsState> {
     );
   }
 
-  Future<void> generateShiftsRange(DateTime startDate, DateTime endDate) async {
-    emit(
-      state.copyWith(rangeLoading: true, clearError: true, clearSuccess: true),
-    );
-    final result = await generateCycleSchedule(
-      GenerateParams(startDate: startDate, endDate: endDate),
-    );
+  bool _generating = false;
 
-    await result.fold(
-      (failure) async => emit(
-        state.copyWith(rangeLoading: false, errorMessage: failure.message),
-      ),
-      (_) async {
-        final formatter = DateFormat('d MMM', 'es_ES');
-        emit(
-          state.copyWith(
-            rangeLoading: false,
-            successMessage:
-                'Planificación lista del ${formatter.format(startDate)} al ${formatter.format(endDate)}.',
-          ),
-        );
-        await loadRange(startDate, endDate);
-        await loadDashboard();
-        unawaited(reminderCoordinator?.reschedule());
-      },
-    );
+  Future<void> generateShiftsRange(DateTime startDate, DateTime endDate) async {
+    if (_generating) return;
+    _generating = true;
+    try {
+      emit(
+        state.copyWith(
+          rangeLoading: true,
+          clearError: true,
+          clearSuccess: true,
+        ),
+      );
+      final result = await generateCycleSchedule(
+        GenerateParams(startDate: startDate, endDate: endDate),
+      );
+
+      await result.fold(
+        (failure) async => emit(
+          state.copyWith(rangeLoading: false, errorMessage: failure.message),
+        ),
+        (_) async {
+          final formatter = DateFormat('d MMM', 'es_ES');
+          emit(
+            state.copyWith(
+              rangeLoading: false,
+              successMessage:
+                  'Planificación lista del ${formatter.format(startDate)} al ${formatter.format(endDate)}.',
+            ),
+          );
+          await loadRange(startDate, endDate);
+          await loadDashboard();
+          unawaited(reminderCoordinator?.reschedule());
+        },
+      );
+    } finally {
+      _generating = false;
+    }
   }
 
   Future<void> auditShift({
@@ -372,6 +394,10 @@ class ShiftsCubit extends Cubit<ShiftsState> {
   }
 
   Future<void> refreshAfterChange() async {
+    await _refreshVisibleSlices();
+  }
+
+  Future<void> refreshAll() async {
     await _refreshVisibleSlices();
   }
 
