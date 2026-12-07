@@ -68,4 +68,4 @@ Antes de usar la app con puntos reales:
 3. Añadir tests de regresión para cada uno de esos siete casos.
 4. Recién después, abordar R-08, R-11 a R-20 y el resto.
 
-El detalle y las reproducciones están en `01_HALLAZGOS_CRITICOS.md`, `02_HALLAZGOS_ALTOS.md` y `tools/`.
+El detalle y las reproducciones están en `01_HALLAZGOS_CRITICOS.md`, `02_HALLAZGOS_ALTOS.md` y `tools`.

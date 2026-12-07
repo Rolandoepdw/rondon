@@ -16,17 +16,17 @@
 ## Ejecución segura
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\rondon_doc\revisions\tools\run_review.ps1
+powershell -ExecutionPolicy Bypass -File .\rondon_doc\revisions\2026-12-06_primera_auditoria\tools\run_review.ps1
 ```
 
 Opciones:
 
 ```powershell
 # Omitir la suite base y ejecutar solo las sondas
-powershell -ExecutionPolicy Bypass -File .\rondon_doc\revisions\tools\run_review.ps1 -SkipBaseTests
+powershell -ExecutionPolicy Bypass -File .\rondon_doc\revisions\2026-12-06_primera_auditoria\tools\run_review.ps1 -SkipBaseTests
 
 # Conservar la copia temporal para inspeccionarla
-powershell -ExecutionPolicy Bypass -File .\rondon_doc\revisions\tools\run_review.ps1 -KeepTemp
+powershell -ExecutionPolicy Bypass -File .\rondon_doc\revisions\2026-12-06_primera_auditoria\tools\run_review.ps1 -KeepTemp
 ```
 
 Salida esperada:

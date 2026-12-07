@@ -1,6 +1,6 @@
 # Revisión del core de Rondón
 
-> Revisión hecha **sin leer la documentación de `rondon_doc`** (salvo esta carpeta de resultados), para juzgar el código por lo que realmente hace. Se leyó `lib/`, `test/`, `pubspec.yaml`, `dart_test.yaml` y se ejecutaron analyzer, suite de pruebas y sondas reproducibles.
+> Revisión hecha **sin leer la documentación de `rondon_doc`** (salvo esta carpeta de resultados), para juzgar el código por lo que realmente hace. Se leyó `../../../lib`, `../../../test`, `../../../pubspec.yaml`, `../../../dart_test.yaml` y se ejecutaron analyzer, suite de pruebas y sondas reproducibles.
 
 ## Veredicto en una línea
 
@@ -19,7 +19,7 @@ La arquitectura está bien separada y el motor de planificación tiene una base 
 | `06_COBERTURA_DE_PRUEBAS.md` | Inventario de tests, qué prueban de verdad y qué falta. |
 | `07_PLAN_DE_REMEDIACION.md` | Plan por fases con criterios de aceptación. |
 | `08_ANEXO_EVIDENCIAS.md` | Comandos, salidas y referencias exactas a líneas. |
-| `tools/` | Sondas ejecutables, auditor de invariantes SQL y script de revisión aislada. |
+| `tools` | Sondas ejecutables, auditor de invariantes SQL y script de revisión aislada. |
 
 ## Severidades
 
@@ -30,10 +30,10 @@ La arquitectura está bien separada y el motor de planificación tiene una base 
 
 ## Cómo reproducir
 
-La app y los tests usan la misma base de datos de escritorio (`.dart_tool/sqflite_common_ffi/databases/rondon.db`). **No ejecutes los tests con la app abierta**: el `deleteDatabase` de los tests falla silenciosamente y la suite termina contra datos vivos. Para revisar sin riesgo:
+La app y los tests usan la misma base de datos de escritorio (`../../../.dart_tool/sqflite_common_ffi/databases/rondon.db`). **No ejecutes los tests con la app abierta**: el `deleteDatabase` de los tests falla silenciosamente y la suite termina contra datos vivos. Para revisar sin riesgo:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\rondon_doc\revisions\tools\run_review.ps1
+powershell -ExecutionPolicy Bypass -File .\rondon_doc\revisions\2026-12-06_primera_auditoria\tools\run_review.ps1
 ```
 
 El script copia el proyecto a una carpeta temporal, ejecuta `pub get`, `analyze`, la suite base y las sondas, y guarda el log en `tools/last_run.log`. Ver `tools/README.md`.

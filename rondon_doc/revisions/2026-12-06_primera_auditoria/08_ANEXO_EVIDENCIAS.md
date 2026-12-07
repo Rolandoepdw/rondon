@@ -4,7 +4,7 @@
 
 - Windows 10/11, PowerShell 5.
 - Flutter/Dart del SDK instalado en la máquina.
-- App `rondon` en ejecución durante la revisión (proceso `rondon`, PID variable), lo que bloquea `.dart_tool/sqflite_common_ffi/databases/rondon.db`.
+- App `rondon` en ejecución durante la revisión (proceso `rondon`, PID variable), lo que bloquea `../../../.dart_tool/sqflite_common_ffi/databases/rondon.db`.
 - Proyecto: `C:\Rolando\AProjects\rondon`.
 - No se leyó la documentación funcional de `rondon_doc/*.md` ni `rondon_doc/agent/*.md`.
 
@@ -58,7 +58,7 @@ flutter test --no-pub
 ### Script de revisión aislada
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\rondon_doc\revisions\tools\run_review.ps1
+powershell -ExecutionPolicy Bypass -File .\rondon_doc\revisions\2026-12-06_primera_auditoria\tools\run_review.ps1
 ```
 
 Hace copia temporal, `pub get`, `analyze`, suite base y sondas. Log en `tools/last_run.log`.
@@ -243,11 +243,11 @@ SCENARIO empty: {... status_vs_derived_coverage: 0 ...}
 
 ## Nota sobre los datos de la revisión
 
-Las sondas usan `ReviewHarness.reset()`, que aborta si no puede borrar la base. Aun así, **no deben ejecutarse en el repo con la app abierta**. El script `run_review.ps1` es la vía segura. Las sondas no se incluyeron en `test/` para no romper la suite normal; viven en `tools/probes/`.
+Las sondas usan `ReviewHarness.reset()`, que aborta si no puede borrar la base. Aun así, **no deben ejecutarse en el repo con la app abierta**. El script `run_review.ps1` es la vía segura. Las sondas no se incluyeron en `../../../test` para no romper la suite normal; viven en `tools/probes`.
 
 ## Estado del repo tras la revisión
 
-- Solo se añadió `rondon_doc/revisions/` (untracked).
-- No se modificó código de `lib/`.
+- Solo se añadió `rondon_doc/revisions/2026-12-06_primera_auditoria/` (untracked).
+- No se modificó código de `../../../lib`.
 - No se modificaron tests existentes.
 - No se ejecutó ninguna migración ni se borró la base real.

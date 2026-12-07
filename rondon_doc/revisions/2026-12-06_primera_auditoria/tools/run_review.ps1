@@ -2,7 +2,7 @@
 # Rondon - Revision reproducible en una copia temporal
 # =============================================================================
 # Uso:
-#   powershell -ExecutionPolicy Bypass -File .\rondon_doc\revisions\tools\run_review.ps1
+#   powershell -ExecutionPolicy Bypass -File .\rondon_doc\revisions\2026-12-06_primera_auditoria\tools\run_review.ps1
 #   powershell ... -SkipBaseTests
 #   powershell ... -KeepTemp
 #
@@ -21,7 +21,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..')).Path
 $probes = Join-Path $PSScriptRoot 'probes'
 $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
 $dest = Join-Path $env:TEMP "rondon_review_$stamp"

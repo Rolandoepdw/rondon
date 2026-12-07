@@ -4,7 +4,7 @@
 
 ## R-36 · Varios tests unitarios solo verifican que el use case delega
 
-**Ubicación:** `test/features/shifts/domain/usecases/audit_shift_attendance_test.dart`, `execute_substitution_test.dart`, y en general los tests con `Mock` que solo hacen `verify(...)`.
+**Ubicación:** `../../../test/features/shifts/domain/usecases/audit_shift_attendance_test.dart`, `execute_substitution_test.dart`, y en general los tests con `Mock` que solo hacen `verify(...)`.
 
 **Síntoma:** prueban que el método llama al repositorio con los parámetros, no la regla de negocio. No habría detectado ninguno de los P0/P1 de este informe.
 

@@ -9,14 +9,14 @@
 | `test/features/shifts/.../execute_substitution_test.dart` | 1 | Solo delegación. |
 | `test/features/shifts/.../generate_cycle_schedule_test.dart` | 6 | Guardado, descanso desde turnos previos, deuda, mínimo de activos, no duplicar mismo día, rotación de cuadrillas. |
 | `test/features/shifts/.../get_replacement_candidates_test.dart` | 4 | Excluye al original, prioriza deuda, excluye descanso, excluye hombre de `FEMALE_ONLY`. |
-| `test/integration/assignment_change_integration_test.dart` | 12 | Swap, override, mismo día, auditado, add, inactivo, under-quota, sobrecupo, remove, move, move a lleno, swap de refuerzo. |
-| `test/integration/catalog_management_integration_test.dart` | 2 | Editar cuadrilla, plantilla inactiva visible. |
-| `test/integration/database_seeder_integration_test.dart` | 3 | Conteos de `demoFull`, escenarios de borde, `empty` limpia. |
-| `test/integration/neighbor_ledger_flow_integration_test.dart` | 1 | Crear vecino, ledger insert, trigger, historial, FK restrict. |
-| `test/integration/schedule_invariants_integration_test.dart` | 2 | Invariantes de cupo/descanso/género y no duplicar al regenerar. |
-| `test/integration/shift_lifecycle_flow_integration_test.dart` | 1 | Sembrar, crear turno, auditar falta, balance. |
-| `test/integration/substitution_and_audit_integration_test.dart` | 3 | Sustitución + recompensa, descanso, vacante/under-quota. |
-| `test/widget/shift_editor_flow_test.dart` | 1 | Abrir editor y llegar al selector de swap. |
+| `../../../test/integration/assignment_change_integration_test.dart` | 12 | Swap, override, mismo día, auditado, add, inactivo, under-quota, sobrecupo, remove, move, move a lleno, swap de refuerzo. |
+| `../../../test/integration/catalog_management_integration_test.dart` | 2 | Editar cuadrilla, plantilla inactiva visible. |
+| `../../../test/integration/database_seeder_integration_test.dart` | 3 | Conteos de `demoFull`, escenarios de borde, `empty` limpia. |
+| `../../../test/integration/neighbor_ledger_flow_integration_test.dart` | 1 | Crear vecino, ledger insert, trigger, historial, FK restrict. |
+| `../../../test/integration/schedule_invariants_integration_test.dart` | 2 | Invariantes de cupo/descanso/género y no duplicar al regenerar. |
+| `../../../test/integration/shift_lifecycle_flow_integration_test.dart` | 1 | Sembrar, crear turno, auditar falta, balance. |
+| `../../../test/integration/substitution_and_audit_integration_test.dart` | 3 | Sustitución + recompensa, descanso, vacante/under-quota. |
+| `../../../test/widget/shift_editor_flow_test.dart` | 1 | Abrir editor y llegar al selector de swap. |
 | **Total** | **39** | |
 
 ## Lo que está bien
@@ -31,7 +31,7 @@
 
 ### 1. La base de datos es la de la app
 
-`test/support/db_harness.dart:12-17` borra `getDatabasesPath()/rondon.db`, que en escritorio es la misma que usa la app. `dart_test.yaml` fija `concurrency: 1` precisamente por eso. Consecuencias:
+`test/support/db_harness.dart:12-17` borra `getDatabasesPath()/rondon.db`, que en escritorio es la misma que usa la app. `../../../dart_test.yaml` fija `concurrency: 1` precisamente por eso. Consecuencias:
 
 - Ejecutar tests con la app abierta falla (25 OK / 14 fallos en esta revisión).
 - Si el borrado falla, los tests pueden operar sobre datos reales.
@@ -162,7 +162,7 @@ El bug de ruta (R-04) no se detecta porque los tests usan `getDatabasesPath()` d
 
 ## Cómo convertir las sondas en tests permanentes
 
-Las sondas de `tools/probes/` están escritas como tests de `flutter_test` y usan `ReviewHarness`. Para integrarlas:
+Las sondas de `tools/probes` están escritas como tests de `flutter_test` y usan `ReviewHarness`. Para integrarlas:
 
 1. Mover los casos que deban ser permanentes a `test/regression/`.
 2. Reemplazar `ReviewHarness` por el harness definitivo (ruta temporal inyectada).

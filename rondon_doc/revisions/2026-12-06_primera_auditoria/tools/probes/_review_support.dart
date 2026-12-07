@@ -2,12 +2,11 @@
 //
 // Soporte compartido por las sondas de revisión.
 //
-// IMPORTANTE: este harness usa el mismo AppDatabase que la app. No debe
-// ejecutarse contra la base de datos real. `tools/run_review.ps1` copia el
-// proyecto a una carpeta temporal y ejecuta ahí, de modo que la base de datos
-// de la app nunca se toca. Como segunda barrera, `reset()` exige la variable
-// de entorno RONDON_REVIEW_ALLOW_DB=1; así una ejecución accidental en el repo
-// se detiene antes de borrar nada.
+// IMPORTANTE: este harness usa AppDatabase, pero siempre le asigna una ruta
+// temporal mediante `databasePathOverride`. No debe ejecutarse contra la base
+// de datos real. `tools/run_review.ps1` copia el proyecto a una carpeta
+// temporal y ejecuta ahí; `reset()` además exige RONDON_REVIEW_ALLOW_DB=1 como
+// segunda barrera.
 import 'dart:io';
 
 import 'package:path/path.dart';
@@ -16,12 +15,14 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:rondon/database/app_database.dart';
 
 class ReviewHarness {
+  static Directory? _directory;
+
   static void initFfi() {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
   }
 
-  /// Borra la base de datos local y aborta si el archivo sigue bloqueado.
+  /// Crea una base temporal nueva y apunta AppDatabase a ella.
   static Future<void> reset() async {
     if (Platform.environment['RONDON_REVIEW_ALLOW_DB'] != '1') {
       throw StateError(
@@ -30,17 +31,15 @@ class ReviewHarness {
         'RONDON_REVIEW_ALLOW_DB=1 solo si sabes que estás en una copia.',
       );
     }
-    final appDatabase = AppDatabase.instance;
-    await appDatabase.close();
-    final path = join(await getDatabasesPath(), 'rondon.db');
-    await deleteDatabase(path);
-    if (await databaseExists(path)) {
-      throw StateError(
-        'No se pudo borrar "$path". Lo más probable es que la app Rondón '
-        'esté abierta y tenga la base de datos bloqueada. Cierra la app o '
-        'ejecuta tools/run_review.ps1, que trabaja sobre una copia temporal.',
-      );
+    await AppDatabase.instance.close();
+
+    final previous = _directory;
+    if (previous != null && previous.existsSync()) {
+      await previous.delete(recursive: true);
     }
+    final directory = await Directory.systemTemp.createTemp('rondon_review_');
+    _directory = directory;
+    AppDatabase.databasePathOverride = join(directory.path, 'rondon.db');
   }
 
   static Future<void> close() => AppDatabase.instance.close();

@@ -1,6 +1,6 @@
 # 09 â€” Respuesta del agente a la revisiÃ³n externa
 
-La revisiÃ³n de `rondon_doc/revisions/00..08` se hizo sin leer `rondon_doc/agent/`
+La revisiÃ³n de `rondon_doc/revisions/2026-12-06_primera_auditoria/00..08` se hizo sin leer `../../agent`
 ni la documentaciÃ³n funcional. Eso produce dos tipos de hallazgos:
 
 1. **Bugs objetivos** que el cÃ³digo muestra por sÃ­ solo.
@@ -144,8 +144,8 @@ turno. Por eso queda fuera del core actual.
 
 - `flutter analyze`: limpio.
 - `flutter test`: **67 tests** verdes (incluye migraciÃ³n v5â†’v6).
-- Nuevo: `test/integration/v6_product_decisions_integration_test.dart` y
-  `test/database/v6_migration_test.dart`.
+- Nuevo: `../../../test/integration/v6_product_decisions_integration_test.dart` y
+  `../../../test/database/v6_migration_test.dart`.
 
 ---
 
