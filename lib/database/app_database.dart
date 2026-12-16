@@ -3,6 +3,19 @@ import 'dart:io';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:rondon/core/utils/app_logger.dart';
+import 'package:rondon/database/schedule_exception_normalizer.dart';
+
+/// Raised when a legacy migration cannot reconcile data without losing a
+/// decision or an accounting movement. The message is user-facing and the
+/// migration transaction rolls back, leaving the original database untouched.
+class MigrationConflictException implements Exception {
+  final String message;
+
+  const MigrationConflictException(this.message);
+
+  @override
+  String toString() => message;
+}
 
 class AppDatabase {
   static final AppDatabase instance = AppDatabase._init();
@@ -13,6 +26,9 @@ class AppDatabase {
   static String? databasePathOverride;
 
   AppDatabase._init();
+
+  Future<String> activePath() async =>
+      databasePathOverride ?? await resolveDefaultDatabasePath();
 
   Future<Database> get database async {
     // 1. Return existing instance if already opened
@@ -35,7 +51,7 @@ class AppDatabase {
 
   Future<Database> _initDB() async {
     try {
-      final path = databasePathOverride ?? await resolveDefaultDatabasePath();
+      final path = await activePath();
       AppLogger.read('DATABASE', 'Connecting to database at: $path');
 
       return await openDatabase(
@@ -154,21 +170,14 @@ class AppDatabase {
     if (oldVersion < 5) {
       AppLogger.update(
         'DATABASE',
-        'Migrating schema to v5 (ledger update trigger and indexes)',
+        'Migrating schema to v5 (ledger triggers and indexes)',
       );
+      // Legacy v2 schema snapshots did not always carry the three triggers.
+      // Drop the update trigger and any partial pair; the shared helper below
+      // recreates the complete, current set.
+      await db.execute('DROP TRIGGER IF EXISTS trg_ledger_ai');
+      await db.execute('DROP TRIGGER IF EXISTS trg_ledger_ad');
       await db.execute('DROP TRIGGER IF EXISTS trg_ledger_au');
-      await db.execute('''
-        CREATE TRIGGER trg_ledger_au AFTER UPDATE ON balance_ledger_records BEGIN
-          UPDATE neighbors SET balance = balance - OLD.delta WHERE id = OLD.neighbor_id;
-          UPDATE neighbors SET balance = balance + NEW.delta WHERE id = NEW.neighbor_id;
-        END;
-      ''');
-      await db.execute(
-        'CREATE INDEX IF NOT EXISTS idx_ledger_neighbor ON balance_ledger_records(neighbor_id)',
-      );
-      await db.execute(
-        'CREATE INDEX IF NOT EXISTS idx_ledger_shift ON balance_ledger_records(scheduled_shift_id)',
-      );
     }
 
     if (oldVersion < 6) {
@@ -210,6 +219,13 @@ class AppDatabase {
       );
       await _migrateV9(db);
     }
+
+    // Every migrated database must end with the same ledger triggers and
+    // indexes as a freshly created one. Reconcile balances once the triggers
+    // are in place so legacy drift cannot survive the upgrade.
+    await _ensureLedgerTriggers(db);
+    await _ensureIndexes(db);
+    await _reconcileLedgerBalances(db);
   }
 
   Future _consolidateDuplicateShifts(Database db) async {
@@ -314,8 +330,10 @@ class AppDatabase {
       where: 'scheduled_shift_id = ?',
       whereArgs: [duplicateId],
     );
+    final handledNeighbors = <String>{};
     for (final assignment in duplicateAssignments) {
-      final neighborId = assignment['neighbor_id'];
+      final neighborId = assignment['neighbor_id'] as String;
+      handledNeighbors.add(neighborId);
       final existing = await db.query(
         'shift_assignments',
         where: 'scheduled_shift_id = ? AND neighbor_id = ?',
@@ -329,6 +347,7 @@ class AppDatabase {
           where: 'id = ?',
           whereArgs: [assignment['id']],
         );
+        await _moveLedgerRows(db, duplicateId, keepId, neighborId);
         continue;
       }
 
@@ -339,27 +358,185 @@ class AppDatabase {
           assignment['attendance_status'] as String? ?? 'PENDIENTE';
       final keeperPending = keeperStatus == 'PENDIENTE';
       final duplicatePending = duplicateStatus == 'PENDIENTE';
-      if (keeperPending && !duplicatePending) {
+      final transferDecision = keeperPending && !duplicatePending;
+      var ledgerKeeper = keeper;
+      if (transferDecision) {
+        final substituteFlag = assignment['is_substitute'] as int? ?? 0;
+        final effectiveProfile =
+            assignment['effective_operational_profile'] ??
+            keeper['effective_operational_profile'] ??
+            'ACTIVE';
         await db.update(
           'shift_assignments',
-          {'attendance_status': duplicateStatus, 'balance_impacted': 1},
+          {
+            'attendance_status': duplicateStatus,
+            'balance_impacted': 1,
+            'is_substitute': substituteFlag,
+            'substitute_for_neighbor_id':
+                assignment['substitute_for_neighbor_id'],
+            'effective_operational_profile': effectiveProfile,
+          },
           where: 'id = ?',
           whereArgs: [keeper['id']],
         );
+        ledgerKeeper = <String, Object?>{
+          ...keeper,
+          'attendance_status': duplicateStatus,
+          'is_substitute': substituteFlag,
+          'substitute_for_neighbor_id':
+              assignment['substitute_for_neighbor_id'],
+          'effective_operational_profile': effectiveProfile,
+        };
       } else if (!keeperPending &&
           !duplicatePending &&
           keeperStatus != duplicateStatus) {
-        throw StateError(
-          'No se puede consolidar el turno $keepId: hay decisiones de '
-          'asistencia incompatibles para el vecino $neighborId.',
+        throw MigrationConflictException(
+          'No se puede actualizar la base de datos: el turno $keepId tiene '
+          'decisiones de asistencia incompatibles para el vecino '
+          '$neighborId. Los datos originales se conservan; guarda una copia '
+          'de la base antes de repararlos.',
         );
       }
+
+      await _reconcileDuplicateLedger(
+        db,
+        keepId: keepId,
+        duplicateId: duplicateId,
+        neighborId: neighborId,
+        keeperAssignment: ledgerKeeper,
+        preferDuplicateLedger: transferDecision,
+      );
       await db.delete(
         'shift_assignments',
         where: 'id = ?',
         whereArgs: [assignment['id']],
       );
     }
+
+    // Ledger rows without a matching duplicate assignment still move to the
+    // kept shift; if the keeper has an assignment for that neighbor, reconcile
+    // against it instead of blindly adding a second impact.
+    final remainingRows = await db.query(
+      'balance_ledger_records',
+      columns: ['neighbor_id'],
+      where: 'scheduled_shift_id = ?',
+      whereArgs: [duplicateId],
+      distinct: true,
+    );
+    for (final row in remainingRows) {
+      final neighborId = row['neighbor_id'];
+      if (neighborId is! String || handledNeighbors.contains(neighborId)) {
+        continue;
+      }
+      final keeperRows = await db.query(
+        'shift_assignments',
+        where: 'scheduled_shift_id = ? AND neighbor_id = ?',
+        whereArgs: [keepId, neighborId],
+        limit: 1,
+      );
+      if (keeperRows.isEmpty) {
+        await _moveLedgerRows(db, duplicateId, keepId, neighborId);
+        continue;
+      }
+      await _reconcileDuplicateLedger(
+        db,
+        keepId: keepId,
+        duplicateId: duplicateId,
+        neighborId: neighborId,
+        keeperAssignment: keeperRows.first,
+        preferDuplicateLedger: false,
+      );
+    }
+  }
+
+  Future<void> _reconcileDuplicateLedger(
+    Database db, {
+    required String keepId,
+    required String duplicateId,
+    required String neighborId,
+    required Map<String, Object?> keeperAssignment,
+    required bool preferDuplicateLedger,
+  }) async {
+    final desired = _expectedLedgerNet(keeperAssignment);
+    final keeperNet = await _ledgerNet(db, keepId, neighborId);
+    final duplicateNet = await _ledgerNet(db, duplicateId, neighborId);
+    if (keeperNet + duplicateNet == desired) {
+      await _moveLedgerRows(db, duplicateId, keepId, neighborId);
+      return;
+    }
+    final primaryNet = preferDuplicateLedger ? duplicateNet : keeperNet;
+    if (primaryNet == desired) {
+      if (preferDuplicateLedger) {
+        await _deleteLedgerRows(db, keepId, neighborId);
+        await _moveLedgerRows(db, duplicateId, keepId, neighborId);
+      } else {
+        await _deleteLedgerRows(db, duplicateId, neighborId);
+      }
+      return;
+    }
+    final fallbackNet = preferDuplicateLedger ? keeperNet : duplicateNet;
+    if (fallbackNet == desired) {
+      if (preferDuplicateLedger) {
+        await _deleteLedgerRows(db, duplicateId, neighborId);
+      } else {
+        await _deleteLedgerRows(db, keepId, neighborId);
+        await _moveLedgerRows(db, duplicateId, keepId, neighborId);
+      }
+      return;
+    }
+    throw MigrationConflictException(
+      'No se puede actualizar la base de datos: el turno $keepId tiene '
+      'movimientos de balance incompatibles para el vecino $neighborId. '
+      'Los datos originales se conservan; guarda una copia de la base antes '
+      'de repararlos.',
+    );
+  }
+
+  int _expectedLedgerNet(Map<String, Object?> assignment) {
+    final status = assignment['attendance_status'] as String? ?? 'PENDIENTE';
+    if (status == 'FALTA') return -1;
+    if (status == 'PRESENTE') {
+      return (assignment['is_substitute'] as int? ?? 0) == 1 ? 1 : 0;
+    }
+    return 0;
+  }
+
+  Future<int> _ledgerNet(Database db, String shiftId, String neighborId) async {
+    final rows = await db.rawQuery(
+      '''
+      SELECT COALESCE(SUM(delta), 0) AS net
+      FROM balance_ledger_records
+      WHERE scheduled_shift_id = ? AND neighbor_id = ?
+    ''',
+      [shiftId, neighborId],
+    );
+    return (rows.first['net'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<void> _moveLedgerRows(
+    Database db,
+    String fromShiftId,
+    String toShiftId,
+    String neighborId,
+  ) async {
+    await db.update(
+      'balance_ledger_records',
+      {'scheduled_shift_id': toShiftId},
+      where: 'scheduled_shift_id = ? AND neighbor_id = ?',
+      whereArgs: [fromShiftId, neighborId],
+    );
+  }
+
+  Future<void> _deleteLedgerRows(
+    Database db,
+    String shiftId,
+    String neighborId,
+  ) async {
+    await db.delete(
+      'balance_ledger_records',
+      where: 'scheduled_shift_id = ? AND neighbor_id = ?',
+      whereArgs: [shiftId, neighborId],
+    );
   }
 
   Future _migrateV9(Database db) async {
@@ -397,26 +574,104 @@ class AppDatabase {
     ''');
 
     // A global exception and a template-specific one for the same date
-    // overlap. Keep the global as the broader intent, then deduplicate rows
-    // that share the exact same scope.
-    await db.execute('''
-      DELETE FROM schedule_exceptions
-      WHERE shift_template_id IS NOT NULL
-        AND date IN (
-          SELECT date FROM schedule_exceptions
-          WHERE shift_template_id IS NULL
-        )
-    ''');
-    await db.execute('''
-      DELETE FROM schedule_exceptions
-      WHERE rowid NOT IN (
-        SELECT MIN(rowid) FROM schedule_exceptions
-        GROUP BY date, COALESCE(shift_template_id, '*')
-      )
-    ''');
+    // overlap. Normalize with the same pure rule used by backup restore.
+    final exceptionRows = await db.query(
+      'schedule_exceptions',
+      orderBy: 'rowid ASC',
+    );
+    final normalized = normalizeScheduleExceptionRows(exceptionRows);
+    if (normalized.length != exceptionRows.length) {
+      await db.delete('schedule_exceptions');
+      for (final row in normalized) {
+        await db.insert('schedule_exceptions', row);
+      }
+    }
     await db.execute('''
       CREATE UNIQUE INDEX IF NOT EXISTS idx_exceptions_unique
       ON schedule_exceptions(date, COALESCE(shift_template_id, '*'))
+    ''');
+  }
+
+  Future<void> _ensureLedgerTriggers(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TRIGGER IF NOT EXISTS trg_ledger_ai AFTER INSERT ON balance_ledger_records BEGIN
+        UPDATE neighbors SET balance = balance + NEW.delta WHERE id = NEW.neighbor_id;
+      END;
+    ''');
+    await db.execute('''
+      CREATE TRIGGER IF NOT EXISTS trg_ledger_ad AFTER DELETE ON balance_ledger_records BEGIN
+        UPDATE neighbors SET balance = balance - OLD.delta WHERE id = OLD.neighbor_id;
+      END;
+    ''');
+    await db.execute('''
+      CREATE TRIGGER IF NOT EXISTS trg_ledger_au AFTER UPDATE ON balance_ledger_records BEGIN
+        UPDATE neighbors SET balance = balance - OLD.delta WHERE id = OLD.neighbor_id;
+        UPDATE neighbors SET balance = balance + NEW.delta WHERE id = NEW.neighbor_id;
+      END;
+    ''');
+  }
+
+  Future<void> _ensureIndexes(DatabaseExecutor db) async {
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_shifts_date ON scheduled_shifts(date)',
+    );
+    await db.execute(
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_shifts_date_template '
+      'ON scheduled_shifts(date, shift_template_id)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_assignments_neighbor '
+      'ON shift_assignments(neighbor_id)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_assignments_shift '
+      'ON shift_assignments(scheduled_shift_id)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_assignments_neighbor_shift '
+      'ON shift_assignments(neighbor_id, scheduled_shift_id)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_neighbors_balance '
+      'ON neighbors(balance)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_neighbors_active '
+      'ON neighbors(is_active)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_ledger_neighbor '
+      'ON balance_ledger_records(neighbor_id)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_ledger_shift '
+      'ON balance_ledger_records(scheduled_shift_id)',
+    );
+  }
+
+  Future<void> _reconcileLedgerBalances(DatabaseExecutor db) async {
+    final mismatches = await db.rawQuery('''
+      SELECT COUNT(*) AS total
+      FROM neighbors n
+      WHERE n.balance != COALESCE((
+        SELECT SUM(l.delta)
+        FROM balance_ledger_records l
+        WHERE l.neighbor_id = n.id
+      ), 0)
+    ''');
+    final count = (mismatches.first['total'] as num?)?.toInt() ?? 0;
+    if (count == 0) return;
+    AppLogger.update(
+      'DATABASE',
+      'Reconciling $count neighbor balances from the ledger history',
+    );
+    await db.rawUpdate('''
+      UPDATE neighbors
+      SET balance = COALESCE((
+        SELECT SUM(l.delta)
+        FROM balance_ledger_records l
+        WHERE l.neighbor_id = neighbors.id
+      ), 0)
     ''');
   }
 
@@ -650,24 +905,7 @@ class AppDatabase {
       ''');
 
       // Triggers to automatically synchronize neighbors.balance with balance_ledger_records
-      await db.execute('''
-        CREATE TRIGGER trg_ledger_ai AFTER INSERT ON balance_ledger_records BEGIN
-          UPDATE neighbors SET balance = balance + NEW.delta WHERE id = NEW.neighbor_id;
-        END;
-      ''');
-
-      await db.execute('''
-        CREATE TRIGGER trg_ledger_ad AFTER DELETE ON balance_ledger_records BEGIN
-          UPDATE neighbors SET balance = balance - OLD.delta WHERE id = OLD.neighbor_id;
-        END;
-      ''');
-
-      await db.execute('''
-        CREATE TRIGGER trg_ledger_au AFTER UPDATE ON balance_ledger_records BEGIN
-          UPDATE neighbors SET balance = balance - OLD.delta WHERE id = OLD.neighbor_id;
-          UPDATE neighbors SET balance = balance + NEW.delta WHERE id = NEW.neighbor_id;
-        END;
-      ''');
+      await _ensureLedgerTriggers(db);
 
       // 8. Manual planning change log
       await _createChangeLog(db);
@@ -676,33 +914,7 @@ class AppDatabase {
       await _createExceptions(db);
 
       // Indexes
-      await db.execute(
-        'CREATE INDEX idx_shifts_date ON scheduled_shifts(date)',
-      );
-      await db.execute(
-        'CREATE UNIQUE INDEX idx_shifts_date_template ON scheduled_shifts(date, shift_template_id)',
-      );
-      await db.execute(
-        'CREATE INDEX idx_assignments_neighbor ON shift_assignments(neighbor_id)',
-      );
-      await db.execute(
-        'CREATE INDEX idx_assignments_shift ON shift_assignments(scheduled_shift_id)',
-      );
-      await db.execute(
-        'CREATE INDEX idx_assignments_neighbor_shift ON shift_assignments(neighbor_id, scheduled_shift_id)',
-      );
-      await db.execute(
-        'CREATE INDEX idx_neighbors_balance ON neighbors(balance)',
-      );
-      await db.execute(
-        'CREATE INDEX idx_neighbors_active ON neighbors(is_active)',
-      );
-      await db.execute(
-        'CREATE INDEX idx_ledger_neighbor ON balance_ledger_records(neighbor_id)',
-      );
-      await db.execute(
-        'CREATE INDEX idx_ledger_shift ON balance_ledger_records(scheduled_shift_id)',
-      );
+      await _ensureIndexes(db);
 
       AppLogger.create('DATABASE', 'Schema creation completed successfully');
     } catch (e) {

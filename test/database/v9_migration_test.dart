@@ -142,6 +142,18 @@ void main() {
             'shift_template_id': 'tpl-1',
             'reason': 'Specific legacy',
           });
+          await db.insert('schedule_exceptions', {
+            'id': 'dup-a',
+            'date': '2027-01-11',
+            'shift_template_id': 'tpl-1',
+            'reason': 'Duplicate specific A',
+          });
+          await db.insert('schedule_exceptions', {
+            'id': 'dup-b',
+            'date': '2027-01-11',
+            'shift_template_id': 'tpl-1',
+            'reason': 'Duplicate specific B',
+          });
         },
       ),
     );
@@ -164,11 +176,13 @@ void main() {
       final exceptions = await db.query(
         'schedule_exceptions',
         columns: ['id', 'date', 'shift_template_id'],
-        orderBy: 'id ASC',
+        orderBy: 'date ASC, id ASC',
       );
-      expect(exceptions.length, 1);
-      expect(exceptions.single['id'], 'global');
-      expect(exceptions.single['shift_template_id'], isNull);
+      expect(exceptions.length, 2);
+      expect(exceptions[0]['id'], 'global');
+      expect(exceptions[0]['shift_template_id'], isNull);
+      expect(exceptions[1]['id'], 'dup-a');
+      expect(exceptions[1]['date'], '2027-01-11');
 
       final overlap = await db.rawQuery('''
       SELECT date

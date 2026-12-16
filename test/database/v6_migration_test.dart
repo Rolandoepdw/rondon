@@ -30,12 +30,48 @@ void main() {
           await db.execute(
             'CREATE TABLE shift_templates (id TEXT PRIMARY KEY, name TEXT, start_time TEXT, end_time TEXT, allowed_gender TEXT, target_quota INTEGER, min_active_profiles INTEGER, display_order INTEGER, is_active INTEGER)',
           );
-          await db.execute(
-            'CREATE TABLE neighbors (id TEXT PRIMARY KEY, full_name TEXT)',
-          );
+          await db.execute('''
+            CREATE TABLE neighbors (
+              id TEXT PRIMARY KEY,
+              full_name TEXT,
+              phone TEXT,
+              gender TEXT,
+              operational_profile TEXT,
+              base_squad_id TEXT,
+              balance INTEGER DEFAULT 0,
+              is_active INTEGER DEFAULT 1,
+              notes TEXT,
+              created_at TEXT
+            )
+          ''');
           await db.execute(
             'CREATE TABLE scheduled_shifts (id TEXT PRIMARY KEY, date TEXT NOT NULL, shift_template_id TEXT NOT NULL, status TEXT NOT NULL, notes TEXT, created_at TEXT)',
           );
+          await db.execute('''
+            CREATE TABLE shift_assignments (
+              id TEXT PRIMARY KEY,
+              scheduled_shift_id TEXT,
+              neighbor_id TEXT,
+              is_substitute INTEGER DEFAULT 0,
+              substitute_for_neighbor_id TEXT,
+              attendance_status TEXT DEFAULT 'PENDIENTE',
+              effective_operational_profile TEXT DEFAULT 'ACTIVE',
+              balance_impacted INTEGER DEFAULT 0,
+              created_at TEXT,
+              UNIQUE(scheduled_shift_id, neighbor_id)
+            )
+          ''');
+          await db.execute('''
+            CREATE TABLE balance_ledger_records (
+              id TEXT PRIMARY KEY,
+              neighbor_id TEXT,
+              scheduled_shift_id TEXT,
+              delta INTEGER,
+              reason TEXT,
+              notes TEXT,
+              created_at TEXT
+            )
+          ''');
           await db.execute(
             'CREATE TABLE schedule_change_log (id TEXT PRIMARY KEY, action TEXT NOT NULL, shift_id TEXT NOT NULL, neighbor_id TEXT NOT NULL, target_shift_id TEXT, target_neighbor_id TEXT, reason TEXT, violations TEXT, created_at TEXT NOT NULL DEFAULT (datetime(\'now\')))',
           );

@@ -10,8 +10,10 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'package:rondon/core/services/database_recovery_service.dart';
 import 'package:rondon/core/services/notification_service.dart';
 import 'package:rondon/core/services/google_drive_service.dart';
+import 'package:rondon/database/app_database.dart';
 import 'package:rondon/core/theme/app_colors.dart';
 import 'package:rondon/core/theme/app_sizes.dart';
 import 'package:rondon/core/theme/app_theme.dart';
@@ -26,6 +28,7 @@ import 'package:rondon/features/shifts/presentation/cubit/shift_templates_cubit.
 import 'package:rondon/features/shifts/presentation/cubit/shifts_cubit.dart';
 import 'package:rondon/features/shifts/presentation/pages/calendar_page.dart';
 import 'package:rondon/features/shifts/presentation/pages/home_page.dart';
+import 'package:rondon/features/startup/presentation/pages/migration_recovery_page.dart';
 import 'package:rondon/injection_container.dart' as di;
 
 void main() async {
@@ -42,6 +45,22 @@ void main() async {
   Intl.defaultLocale = 'es_ES';
 
   await di.init();
+
+  try {
+    await AppDatabase.instance.database;
+  } on MigrationConflictException catch (error) {
+    final path = await AppDatabase.instance.activePath();
+    runApp(
+      MigrationRecoveryApp(
+        message: error.message,
+        onPreserveCopy: () =>
+            DatabaseRecoveryService().preserveRawCopy(sourcePath: path),
+        onRetry: _retryStartup,
+      ),
+    );
+    return;
+  }
+
   try {
     await di.sl<NotificationService>().init();
     await di.sl<ReminderCoordinator>().requestPermissions();
@@ -56,12 +75,28 @@ void main() async {
 
   Bloc.observer = AppBlocObserver();
 
-  runApp(const RondonApp());
+  _launchRondonApp();
+}
 
+void _launchRondonApp() {
+  runApp(const RondonApp());
   WidgetsBinding.instance.addPostFrameCallback((_) {
     unawaited(di.sl<ReminderCoordinator>().reschedule());
     unawaited(di.sl<GoogleDriveService>().uploadLatest());
   });
+}
+
+Future<String?> _retryStartup() async {
+  try {
+    await AppDatabase.instance.close();
+    await AppDatabase.instance.database;
+    _launchRondonApp();
+    return null;
+  } on MigrationConflictException catch (error) {
+    return error.message;
+  } catch (error) {
+    return 'No se pudo abrir la base de datos todavía: $error';
+  }
 }
 
 class RondonApp extends StatelessWidget {

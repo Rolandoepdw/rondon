@@ -50,10 +50,10 @@ When work happens:
 
 ## Current iteration
 
-- **Iteration:** Third audit remediation (schema v9).
-- **Goal:** close duplicate-migration audit integrity, evening reminder relevance, pending-audit pagination/SQL filtering, future-only exceptions, v8 overlap cleanup, and real backup schema metadata.
-- **Status:** T-01..T-07 closed with regression tests. Residual debt remains S-18 (complete v1/v3/v4/v6/v7 fixtures) and S-22 (domain error mapping).
-- **Review response:** `rondon_doc/revisions/2026-12-12_tercera_auditoria/09_RESPUESTA_AGENTE.md`.
+- **Iteration:** Fourth audit remediation (schema v9).
+- **Goal:** guarantee ledger triggers/indexes and balances on migrated databases, normalize legacy exceptions on restore, preserve substitute metadata and single ledger impact in v2 consolidation, isolate pending-audit pagination from dashboard refreshes, and give migration conflicts a recoverable startup screen.
+- **Status:** T4-01..T4-06 closed with regression tests and recovery UI. Residual debt remains S-18 (complete v1/v3/v4/v6/v7 fixtures), S-22 (domain error mapping) and product policy for automatic conflict resolution.
+- **Review response:** `rondon_doc/revisions/2026-12-16_cuarta_auditoria/09_RESPUESTA_AGENTE.md`.
 - **Non-goal for this iteration:** public/user documentation rewrite, cloud sync,
   multi-user, automatic push notifications.
 

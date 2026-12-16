@@ -384,7 +384,7 @@ class _AllPendingAuditsSheetState extends State<_AllPendingAuditsSheet> {
     final cubit = context.read<ShiftsCubit>();
     await cubit.loadPendingAudits(
       limit: 100,
-      offset: append ? cubit.state.pendingAuditShifts.length : 0,
+      offset: append ? cubit.state.pendingSheetShifts.length : 0,
       append: append,
     );
     if (mounted) setState(() => _loading = false);
@@ -403,7 +403,7 @@ class _AllPendingAuditsSheetState extends State<_AllPendingAuditsSheet> {
         ),
         child: BlocBuilder<ShiftsCubit, ShiftsState>(
           builder: (context, state) {
-            final pending = state.pendingAuditShifts;
+            final pending = state.pendingSheetShifts;
             final total = state.pendingAuditTotal;
             return Column(
               mainAxisSize: MainAxisSize.min,

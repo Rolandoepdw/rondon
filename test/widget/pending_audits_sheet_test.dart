@@ -78,12 +78,14 @@ void main() {
 
     expect(find.textContaining('Mostrando 1–100 de 260'), findsOneWidget);
     expect(cubit.state.pendingAuditShifts.length, 100);
+    expect(cubit.state.pendingSheetShifts.length, 100);
 
     await tester.tap(find.text('Cargar más'));
     await _settleAsync(tester);
     await tester.pumpAndSettle();
     expect(find.textContaining('Mostrando 1–200 de 260'), findsOneWidget);
     expect(cubit.state.pendingAuditShifts.length, 200);
+    expect(cubit.state.pendingSheetShifts.length, 200);
 
     await tester.tap(find.text('Cargar más'));
     await _settleAsync(tester);
@@ -91,11 +93,12 @@ void main() {
     expect(find.textContaining('Mostrando 1–260 de 260'), findsOneWidget);
     expect(find.text('Cargar más'), findsNothing);
     expect(cubit.state.pendingAuditShifts.length, 260);
+    expect(cubit.state.pendingSheetShifts.length, 260);
     expect(
-      cubit.state.pendingAuditShifts.map((shift) => shift.id).toSet().length,
+      cubit.state.pendingSheetShifts.map((shift) => shift.id).toSet().length,
       260,
     );
-    expect(cubit.state.pendingAuditShifts.last.date, DateTime(2024, 1, 1));
+    expect(cubit.state.pendingSheetShifts.last.date, DateTime(2024, 1, 1));
 
     final oldestLabel = DateFormat(
       "EEE d 'de' MMM",

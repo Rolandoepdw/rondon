@@ -4,7 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'package:rondon/core/services/database_recovery_service.dart';
 import 'package:rondon/database/app_database.dart';
+import 'package:rondon/features/shifts/data/repositories/shift_repository_impl.dart';
+import 'package:rondon/features/shifts/domain/entities/scheduled_shift.dart';
 
 import '../support/db_harness.dart';
 
@@ -13,6 +16,7 @@ Future<void> _createLegacyV2(
   required List<Map<String, Object?>> shifts,
   required List<Map<String, Object?>> assignments,
   List<Map<String, Object?>> ledger = const [],
+  Map<String, int> balances = const {},
 }) async {
   final legacy = await databaseFactory.openDatabase(
     path,
@@ -81,6 +85,7 @@ Future<void> _createLegacyV2(
             'full_name': 'Vecino $neighborId',
             'gender': 'MALE',
             'operational_profile': 'ACTIVE',
+            'balance': balances[neighborId] ?? 0,
             'is_active': 1,
           });
         }
@@ -213,7 +218,10 @@ void main() {
             'id': 'a-duplicate',
             'scheduled_shift_id': 'duplicate',
             'neighbor_id': 'n1',
+            'is_substitute': 1,
+            'substitute_for_neighbor_id': 'n2',
             'attendance_status': 'PRESENTE',
+            'effective_operational_profile': 'SUPPORT',
             'balance_impacted': 1,
           },
         ],
@@ -226,9 +234,11 @@ void main() {
             'reason': 'COBERTURA_VOLUNTARIA',
           },
         ],
+        balances: const {'n1': 1},
       );
 
-      final db = await AppDatabase.instance.database;
+      final appDatabase = AppDatabase.instance;
+      final db = await appDatabase.database;
 
       final shifts = await db.query('scheduled_shifts');
       expect(shifts.single['status'], 'AUDITADO');
@@ -241,11 +251,387 @@ void main() {
       expect(kept['neighbor_id'], 'n1');
       expect(kept['attendance_status'], 'PRESENTE');
       expect(kept['balance_impacted'], 1);
+      expect(kept['is_substitute'], 1);
+      expect(kept['substitute_for_neighbor_id'], 'n2');
+      expect(kept['effective_operational_profile'], 'SUPPORT');
 
       final ledger = await db.query('balance_ledger_records');
       expect(ledger.single['scheduled_shift_id'], 'keep');
+
+      final repository = ShiftRepositoryImpl(
+        appDatabase: appDatabase,
+        now: () => DateTime(2026, 12, 12, 12),
+      );
+      final reopened = await repository.reopenShiftAudit(
+        shiftId: 'keep',
+        reason: 'Verificar recompensa del refuerzo',
+      );
+      expect(reopened.isRight(), true);
+      final audited = await repository.auditShiftAttendance(
+        shiftId: 'keep',
+        attendanceMap: {'n1': AttendanceStatus.presente},
+      );
+      expect(audited.isRight(), true);
+
+      final netRows = await db.rawQuery(
+        '''
+        SELECT COALESCE(SUM(delta), 0) AS net
+        FROM balance_ledger_records
+        WHERE scheduled_shift_id = ? AND neighbor_id = ?
+      ''',
+        ['keep', 'n1'],
+      );
+      expect(netRows.single['net'], 1);
+      final neighbor = await db.query(
+        'neighbors',
+        columns: ['balance'],
+        where: 'id = ?',
+        whereArgs: ['n1'],
+      );
+      expect(neighbor.single['balance'], 1);
     },
   );
+
+  test('migrated v2 gains ledger triggers and indexes and moves balances on '
+      'audit and reopen', () async {
+    await _createLegacyV2(
+      path,
+      shifts: [
+        {'id': 's1', 'status': 'PLANIFICADO'},
+      ],
+      assignments: [
+        {
+          'id': 'a1',
+          'scheduled_shift_id': 's1',
+          'neighbor_id': 'n1',
+          'attendance_status': 'PENDIENTE',
+        },
+      ],
+      balances: const {'n1': 5},
+    );
+
+    final appDatabase = AppDatabase.instance;
+    final db = await appDatabase.database;
+
+    final triggers = await db.rawQuery('''
+        SELECT name FROM sqlite_master
+        WHERE type = 'trigger' AND tbl_name = 'balance_ledger_records'
+        ORDER BY name
+      ''');
+    expect(triggers.map((row) => row['name']).toList(), [
+      'trg_ledger_ad',
+      'trg_ledger_ai',
+      'trg_ledger_au',
+    ]);
+
+    final indexes = await db.rawQuery('''
+        SELECT name FROM sqlite_master
+        WHERE type = 'index' AND tbl_name IN (
+          'scheduled_shifts', 'shift_assignments', 'neighbors',
+          'balance_ledger_records'
+        )
+      ''');
+    final indexNames = indexes.map((row) => row['name']).toSet();
+    expect(
+      indexNames,
+      containsAll({
+        'idx_shifts_date',
+        'idx_shifts_date_template',
+        'idx_assignments_neighbor',
+        'idx_assignments_shift',
+        'idx_assignments_neighbor_shift',
+        'idx_neighbors_balance',
+        'idx_neighbors_active',
+        'idx_ledger_neighbor',
+        'idx_ledger_shift',
+      }),
+    );
+
+    final legacyBalance = await db.query(
+      'neighbors',
+      columns: ['balance'],
+      where: 'id = ?',
+      whereArgs: ['n1'],
+    );
+    expect(legacyBalance.single['balance'], 0);
+
+    final repository = ShiftRepositoryImpl(
+      appDatabase: appDatabase,
+      now: () => DateTime(2026, 12, 12, 12),
+    );
+    final audited = await repository.auditShiftAttendance(
+      shiftId: 's1',
+      attendanceMap: {'n1': AttendanceStatus.falta},
+    );
+    expect(audited.isRight(), true);
+
+    final ledgerAfterAudit = await db.rawQuery(
+      '''
+        SELECT COALESCE(SUM(delta), 0) AS net
+        FROM balance_ledger_records
+        WHERE neighbor_id = ?
+      ''',
+      ['n1'],
+    );
+    expect(ledgerAfterAudit.single['net'], -1);
+    final balanceAfterAudit = await db.query(
+      'neighbors',
+      columns: ['balance'],
+      where: 'id = ?',
+      whereArgs: ['n1'],
+    );
+    expect(balanceAfterAudit.single['balance'], -1);
+
+    final reopened = await repository.reopenShiftAudit(
+      shiftId: 's1',
+      reason: 'Revisar ausencia',
+    );
+    expect(reopened.isRight(), true);
+    final ledgerAfterReopen = await db.rawQuery(
+      '''
+        SELECT COALESCE(SUM(delta), 0) AS net
+        FROM balance_ledger_records
+        WHERE neighbor_id = ?
+      ''',
+      ['n1'],
+    );
+    expect(ledgerAfterReopen.single['net'], 0);
+    final balanceAfterReopen = await db.query(
+      'neighbors',
+      columns: ['balance'],
+      where: 'id = ?',
+      whereArgs: ['n1'],
+    );
+    expect(balanceAfterReopen.single['balance'], 0);
+
+    await appDatabase.close();
+    final reopenedDb = await AppDatabase.instance.database;
+    final again = await reopenedDb.rawQuery('''
+        SELECT name FROM sqlite_master
+        WHERE type = 'trigger' AND tbl_name = 'balance_ledger_records'
+        ORDER BY name
+      ''');
+    expect(again.length, 3);
+  });
+
+  test(
+    'v2 duplicate PRESENTE ledgers keep a single substitute reward',
+    () async {
+      await _createLegacyV2(
+        path,
+        shifts: [
+          {'id': 'keep', 'status': 'AUDITADO'},
+          {'id': 'duplicate', 'status': 'AUDITADO'},
+        ],
+        assignments: [
+          {
+            'id': 'a-keep',
+            'scheduled_shift_id': 'keep',
+            'neighbor_id': 'n1',
+            'is_substitute': 1,
+            'substitute_for_neighbor_id': 'n2',
+            'attendance_status': 'PRESENTE',
+            'balance_impacted': 1,
+          },
+          {
+            'id': 'a-dup',
+            'scheduled_shift_id': 'duplicate',
+            'neighbor_id': 'n1',
+            'is_substitute': 1,
+            'substitute_for_neighbor_id': 'n2',
+            'attendance_status': 'PRESENTE',
+            'balance_impacted': 1,
+          },
+        ],
+        ledger: [
+          {
+            'id': 'ledger-1',
+            'neighbor_id': 'n1',
+            'scheduled_shift_id': 'keep',
+            'delta': 1,
+            'reason': 'COBERTURA_VOLUNTARIA',
+          },
+          {
+            'id': 'ledger-2',
+            'neighbor_id': 'n1',
+            'scheduled_shift_id': 'duplicate',
+            'delta': 1,
+            'reason': 'COBERTURA_VOLUNTARIA',
+          },
+        ],
+        balances: const {'n1': 2},
+      );
+
+      final db = await AppDatabase.instance.database;
+      final assignments = await db.query('shift_assignments');
+      expect(assignments.length, 1);
+      expect(assignments.single['scheduled_shift_id'], 'keep');
+      expect(assignments.single['attendance_status'], 'PRESENTE');
+
+      final ledger = await db.query('balance_ledger_records');
+      expect(ledger.length, 1);
+      expect(ledger.single['scheduled_shift_id'], 'keep');
+      expect(ledger.single['delta'], 1);
+      final net = await db.rawQuery(
+        '''
+        SELECT COALESCE(SUM(delta), 0) AS net
+        FROM balance_ledger_records
+        WHERE scheduled_shift_id = ? AND neighbor_id = ?
+      ''',
+        ['keep', 'n1'],
+      );
+      expect(net.single['net'], 1);
+      final neighbor = await db.query(
+        'neighbors',
+        columns: ['balance'],
+        where: 'id = ?',
+        whereArgs: ['n1'],
+      );
+      expect(neighbor.single['balance'], 1);
+    },
+  );
+
+  test('v2 duplicate FALTA ledgers keep a single absence penalty', () async {
+    await _createLegacyV2(
+      path,
+      shifts: [
+        {'id': 'keep', 'status': 'AUDITADO'},
+        {'id': 'duplicate', 'status': 'AUDITADO'},
+      ],
+      assignments: [
+        {
+          'id': 'a-keep',
+          'scheduled_shift_id': 'keep',
+          'neighbor_id': 'n1',
+          'attendance_status': 'FALTA',
+          'balance_impacted': 1,
+        },
+        {
+          'id': 'a-dup',
+          'scheduled_shift_id': 'duplicate',
+          'neighbor_id': 'n1',
+          'attendance_status': 'FALTA',
+          'balance_impacted': 1,
+        },
+      ],
+      ledger: [
+        {
+          'id': 'ledger-1',
+          'neighbor_id': 'n1',
+          'scheduled_shift_id': 'keep',
+          'delta': -1,
+          'reason': 'INASISTENCIA',
+        },
+        {
+          'id': 'ledger-2',
+          'neighbor_id': 'n1',
+          'scheduled_shift_id': 'duplicate',
+          'delta': -1,
+          'reason': 'INASISTENCIA',
+        },
+      ],
+      balances: const {'n1': -2},
+    );
+
+    final db = await AppDatabase.instance.database;
+    final assignments = await db.query('shift_assignments');
+    expect(assignments.length, 1);
+    final ledger = await db.query('balance_ledger_records');
+    expect(ledger.length, 1);
+    expect(ledger.single['scheduled_shift_id'], 'keep');
+    expect(ledger.single['delta'], -1);
+    final net = await db.rawQuery(
+      '''
+      SELECT COALESCE(SUM(delta), 0) AS net
+      FROM balance_ledger_records
+      WHERE scheduled_shift_id = ? AND neighbor_id = ?
+    ''',
+      ['keep', 'n1'],
+    );
+    expect(net.single['net'], -1);
+    final neighbor = await db.query(
+      'neighbors',
+      columns: ['balance'],
+      where: 'id = ?',
+      whereArgs: ['n1'],
+    );
+    expect(neighbor.single['balance'], -1);
+  });
+
+  test('v2 consolidation keeps legitimate correction pairs net-zero', () async {
+    await _createLegacyV2(
+      path,
+      shifts: [
+        {'id': 'keep', 'status': 'AUDITADO'},
+        {'id': 'duplicate', 'status': 'AUDITADO'},
+      ],
+      assignments: [
+        {
+          'id': 'a-keep',
+          'scheduled_shift_id': 'keep',
+          'neighbor_id': 'n1',
+          'is_substitute': 1,
+          'substitute_for_neighbor_id': 'n2',
+          'attendance_status': 'PRESENTE',
+          'balance_impacted': 1,
+        },
+        {
+          'id': 'a-dup',
+          'scheduled_shift_id': 'duplicate',
+          'neighbor_id': 'n1',
+          'is_substitute': 1,
+          'substitute_for_neighbor_id': 'n2',
+          'attendance_status': 'PRESENTE',
+          'balance_impacted': 1,
+        },
+      ],
+      ledger: [
+        {
+          'id': 'ledger-1',
+          'neighbor_id': 'n1',
+          'scheduled_shift_id': 'keep',
+          'delta': 1,
+          'reason': 'COBERTURA_VOLUNTARIA',
+        },
+        {
+          'id': 'ledger-2',
+          'neighbor_id': 'n1',
+          'scheduled_shift_id': 'duplicate',
+          'delta': 1,
+          'reason': 'COBERTURA_VOLUNTARIA',
+        },
+        {
+          'id': 'ledger-3',
+          'neighbor_id': 'n1',
+          'scheduled_shift_id': 'duplicate',
+          'delta': -1,
+          'reason': 'AJUSTE_MANUAL_ADMIN',
+        },
+      ],
+      balances: const {'n1': 1},
+    );
+
+    final db = await AppDatabase.instance.database;
+    final ledger = await db.query('balance_ledger_records');
+    expect(ledger.length, 3);
+    expect(ledger.every((row) => row['scheduled_shift_id'] == 'keep'), true);
+    final net = await db.rawQuery(
+      '''
+      SELECT COALESCE(SUM(delta), 0) AS net
+      FROM balance_ledger_records
+      WHERE scheduled_shift_id = ? AND neighbor_id = ?
+    ''',
+      ['keep', 'n1'],
+    );
+    expect(net.single['net'], 1);
+    final neighbor = await db.query(
+      'neighbors',
+      columns: ['balance'],
+      where: 'id = ?',
+      whereArgs: ['n1'],
+    );
+    expect(neighbor.single['balance'], 1);
+  });
 
   test(
     'v2 consolidation merges more than two duplicates and keeps history',
@@ -330,7 +716,16 @@ void main() {
 
       await expectLater(
         AppDatabase.instance.database,
-        throwsA(isA<StateError>()),
+        throwsA(
+          isA<MigrationConflictException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains('No se puede actualizar la base de datos'),
+              isNot(contains('Bad state')),
+            ),
+          ),
+        ),
       );
 
       final raw = await databaseFactory.openDatabase(path);
@@ -339,6 +734,17 @@ void main() {
       final version = await raw.getVersion();
       expect(version, 2);
       await raw.close();
+
+      final recovery = await DatabaseRecoveryService().preserveRawCopy(
+        sourcePath: path,
+        now: () => DateTime(2026, 12, 16, 10),
+      );
+      expect(await File(recovery).exists(), true);
+      final recovered = await databaseFactory.openDatabase(recovery);
+      final recoveredShifts = await recovered.query('scheduled_shifts');
+      expect(recoveredShifts.length, 2);
+      expect(await recovered.getVersion(), 2);
+      await recovered.close();
     },
   );
 }

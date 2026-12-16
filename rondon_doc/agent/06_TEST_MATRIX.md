@@ -55,8 +55,14 @@ SQLite file.
 | `T-T3-05` | `test/integration/temporal_boundary_integration_test.dart` | `addException`/cleanup reject today and past without data |
 | `T-T3-06` | `test/database/v9_migration_test.dart` | v8 overlapping global/template exceptions deduplicate in v9 |
 | `T-T3-07` | `test/integration/v6_product_decisions_integration_test.dart` | backup schema metadata is 9, v8 restores, newer rejected, filenames collide-proof |
+| `T-T4-01` | `test/database/v2_migration_test.dart` | migrated v2 gains all triggers/indexes; audit and reopen move balance (`-1` → `0`) |
+| `T-T4-02` | `test/integration/backup_restore_normalization_test.dart` | v8 restore deduplicates exact exceptions and keeps global over template-specific |
+| `T-T4-03` | `test/database/v2_migration_test.dart` | v2 same-neighbor transfer preserves substitute flag/root/profile and reward after reopen |
+| `T-T4-04` | `test/database/v2_migration_test.dart` | duplicate PRESENTE/FALTA ledgers keep one impact; net-zero correction pair preserved |
+| `T-T4-05` | `test/integration/pending_audits_race_test.dart` | dashboard refresh during load-more keeps 120/120 pending rows without gaps |
+| `T-T4-06` | `test/database/v2_migration_test.dart`, `test/widget/migration_recovery_page_test.dart` | clean conflict exception, raw copy recovery and recovery-screen copy/retry |
 
-Current suite: **103 tests**, `flutter analyze` clean.
+Current suite: **111 tests**, `flutter analyze` clean.
 
 ## Test layers
 

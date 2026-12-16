@@ -20,6 +20,11 @@ class ShiftsState extends Equatable {
   final List<ScheduledShiftEntity> todayShifts;
   final List<ScheduledShiftEntity> rangeShifts;
   final List<ScheduledShiftEntity> pendingAuditShifts;
+
+  /// Paginated slice owned by the "Ver todas" bottom sheet. Dashboard reloads
+  /// only replace [pendingAuditShifts], so an in-flight dashboard refresh
+  /// cannot truncate or shift the sheet's accumulated pages.
+  final List<ScheduledShiftEntity> pendingSheetShifts;
   final int pendingAuditTotal;
   final List<NeighborCandidate> replacementCandidates;
   final bool dashboardLoading;
@@ -35,6 +40,7 @@ class ShiftsState extends Equatable {
     this.todayShifts = const [],
     this.rangeShifts = const [],
     this.pendingAuditShifts = const [],
+    this.pendingSheetShifts = const [],
     this.pendingAuditTotal = 0,
     this.replacementCandidates = const [],
     this.dashboardLoading = false,
@@ -54,6 +60,7 @@ class ShiftsState extends Equatable {
     List<ScheduledShiftEntity>? todayShifts,
     List<ScheduledShiftEntity>? rangeShifts,
     List<ScheduledShiftEntity>? pendingAuditShifts,
+    List<ScheduledShiftEntity>? pendingSheetShifts,
     int? pendingAuditTotal,
     List<NeighborCandidate>? replacementCandidates,
     bool? dashboardLoading,
@@ -72,6 +79,7 @@ class ShiftsState extends Equatable {
       todayShifts: todayShifts ?? this.todayShifts,
       rangeShifts: rangeShifts ?? this.rangeShifts,
       pendingAuditShifts: pendingAuditShifts ?? this.pendingAuditShifts,
+      pendingSheetShifts: pendingSheetShifts ?? this.pendingSheetShifts,
       pendingAuditTotal: pendingAuditTotal ?? this.pendingAuditTotal,
       replacementCandidates: clearCandidates
           ? const []
@@ -96,6 +104,7 @@ class ShiftsState extends Equatable {
     todayShifts,
     rangeShifts,
     pendingAuditShifts,
+    pendingSheetShifts,
     pendingAuditTotal,
     replacementCandidates,
     dashboardLoading,
@@ -111,7 +120,8 @@ class ShiftsState extends Equatable {
   @override
   String toString() =>
       'ShiftsState(today: ${todayShifts.length}, range: ${rangeShifts.length}, '
-      'pending: ${pendingAuditShifts.length}, dashboardLoading: $dashboardLoading, '
+      'pending: ${pendingAuditShifts.length}, sheetPending: '
+      '${pendingSheetShifts.length}, dashboardLoading: $dashboardLoading, '
       'rangeLoading: $rangeLoading, candidatesLoading: $candidatesLoading)';
 }
 
@@ -123,6 +133,7 @@ class ShiftsCubit extends Cubit<ShiftsState> {
   final GetReplacementCandidates getReplacementCandidates;
   final ReminderCoordinator? reminderCoordinator;
   int _dashboardRequest = 0;
+  int _pendingRequest = 0;
   int _rangeRequest = 0;
   int _replacementRequest = 0;
 
@@ -191,16 +202,17 @@ class ShiftsCubit extends Cubit<ShiftsState> {
     int offset = 0,
     bool append = false,
   }) async {
+    final request = ++_pendingRequest;
     final result = await repository.getPendingAudits(
       limit: limit,
       offset: offset,
     );
-    if (isClosed) return;
+    if (request != _pendingRequest || isClosed) return;
     result.fold(
       (failure) => emit(state.copyWith(errorMessage: failure.message)),
       (page) {
         final merged = <ScheduledShiftEntity>[
-          if (append) ...state.pendingAuditShifts,
+          if (append) ...state.pendingSheetShifts,
           ...page.shifts,
         ];
         final seen = <String>{};
@@ -211,6 +223,7 @@ class ShiftsCubit extends Cubit<ShiftsState> {
         emit(
           state.copyWith(
             pendingAuditShifts: unique,
+            pendingSheetShifts: unique,
             pendingAuditTotal: page.total,
             clearError: true,
           ),

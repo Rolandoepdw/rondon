@@ -7,6 +7,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:rondon/core/error/failures.dart';
 import 'package:rondon/core/utils/app_logger.dart';
 import 'package:rondon/database/app_database.dart';
+import 'package:rondon/database/schedule_exception_normalizer.dart';
 
 class BackupFileInfo {
   final String path;
@@ -172,6 +173,9 @@ class BackupService {
       final db = await appDatabase.database;
       final currentVersion = await _schemaVersion(db);
       final payload = _validatePayload(decoded, currentVersion);
+      payload['schedule_exceptions'] = normalizeScheduleExceptionRows(
+        payload['schedule_exceptions']!,
+      );
 
       // Always leave a local escape hatch before replacing the database.
       final safety = await createBackup();

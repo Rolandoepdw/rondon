@@ -329,3 +329,15 @@
   - Backup metadata reads the real database schema version; backup filenames are claimed exclusively so two copies at the same clock instant cannot overwrite each other.
 - **Why:** the third audit found historical audit corruption, misleading reminders, hidden old pending audits, and inconsistent contracts on legacy paths.
 - **Consequences:** T-01..T-07 are closed; regression tests cover all seven findings plus backup collision.
+
+### D-038 — Fourth audit: migrated schema parity, recoverable conflicts and paginated state
+
+- **Status:** accepted and implemented after the fourth audit.
+- **Decision:**
+  - `_onUpgrade` guarantees the three ledger triggers and all core indexes with shared idempotent helpers, then reconciles every neighbor balance from the ledger; legacy v2/v3/v4/v5 databases end with the same schema objects as a fresh v9 database.
+  - Legacy schedule-exception normalization is one pure rule shared by v9 migration and `restoreBackup`: keep one row per exact scope and keep the global row over template-specific overlaps.
+  - v2 duplicate consolidation transfers the duplicate's `is_substitute`, `substitute_for_neighbor_id` and `effective_operational_profile` with its decision; colliding ledger nets are reconciled to one attendance impact, preserving net-zero correction entries and aborting on unresolvable conflicts.
+  - The pending-audit sheet owns `pendingSheetShifts`, and `loadPendingAudits` has its own request token; dashboard refreshes cannot truncate accumulated pages.
+  - Migration conflicts throw `MigrationConflictException` with a clean message; startup shows a recovery screen that preserves a raw copy of the untouched database in `recovery/` and allows retry.
+- **Why:** migrated databases silently lost ledger balances, legacy backup restore could fail or reintroduce overlaps, substitute rewards were lost, pending pages could skip rows, and a conflicting legacy base left the app without an actionable screen.
+- **Consequences:** migration/restore/metadata/pagination/recovery tests added; suite at 111 tests. Automatic conflict resolution remains a product decision; the recovery screen preserves data and explains the conflict.

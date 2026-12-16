@@ -297,3 +297,17 @@ found real defects. The response is in `revisions/09_RESPUESTA_AGENTE.md`.
 | T-06 | FIXED | v9 migration keeps global exception, removes overlapping template-specific rows and rebuilds unique index. |
 | T-07 | FIXED | Backup metadata uses real `PRAGMA user_version`; newer schema rejected; v8 restore covered. |
 | Extra | FIXED | Backup filenames claimed exclusively to prevent same-instant overwrite. |
+
+## Fourth audit remediation (2026-12-16)
+
+| ID | Status | Fix |
+| :--- | :--- | :--- |
+| T4-01 | FIXED | Shared idempotent ledger-trigger/index helpers run after upgrades and balance is reconciled from ledger; migrated v2 has same triggers/indexes as fresh v9. |
+| T4-02 | FIXED | Restore normalizes legacy exceptions with the shared pure rule before insertion (dedup exact scopes, global wins over template-specific). |
+| T4-03 | FIXED | v2 decision transfer copies substitute flag/root and effective profile; reopen + re-audit keeps substitute reward and profile. |
+| T4-04 | FIXED | Colliding ledger nets reconcile to one attendance impact per neighbor; net-zero correction pairs are preserved; unresolvable conflicts abort. |
+| T4-05 | FIXED | `pendingSheetShifts` isolates the sheet list and `_pendingRequest` discards stale pending loads; dashboard refresh no longer skips rows. |
+| T4-06 | FIXED | `MigrationConflictException` gives a clean message; startup recovery screen preserves a raw DB copy and retries. |
+
+**Fourth audit test rows:** `T-T4-01..06` in `06_TEST_MATRIX.md`; suite grows to **111 tests**
+(also completed the v5 migration fixture with the missing real tables/columns).
