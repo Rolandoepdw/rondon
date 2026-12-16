@@ -68,6 +68,42 @@ void main() {
     expect(service.captured[7].scheduledAt, DateTime(2026, 11, 21, 8));
   });
 
+  test('rescheduling after auditing removes the evening reminder', () async {
+    await insertTemplate(db, 'tpl-1');
+    await insertNeighbor(db, 'n1', name: 'Ana');
+    await insertShift(db, 'today', '2026-11-15', 'tpl-1');
+    await insertAssignment(db, 'a-today', 'today', 'n1');
+
+    final service = _CapturingNotifications();
+    final coordinator = ReminderCoordinator(
+      shiftRepository: ShiftRepositoryImpl(
+        appDatabase: appDatabase,
+        now: () => fakeNow,
+      ),
+      settingsRepository: SettingsRepositoryImpl(appDatabase: appDatabase),
+      notificationService: service,
+      now: () => fakeNow,
+    );
+
+    await coordinator.reschedule();
+    expect(
+      service.captured.any((request) => request.scheduledAt.hour == 20),
+      true,
+    );
+
+    await db.update(
+      'scheduled_shifts',
+      {'status': 'AUDITADO'},
+      where: 'id = ?',
+      whereArgs: ['today'],
+    );
+    await coordinator.reschedule();
+    expect(
+      service.captured.any((request) => request.scheduledAt.hour == 20),
+      false,
+    );
+  });
+
   test(
     'coordinator clears scheduled reminders when the master switch is off',
     () async {

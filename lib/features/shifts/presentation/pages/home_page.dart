@@ -346,67 +346,8 @@ class HomePage extends StatelessWidget {
         .push(MaterialPageRoute(builder: (_) => AuditShiftPage(shift: shift)));
   }
 
-  Future<void> _showAllPending(BuildContext context) async {
-    await context.read<ShiftsCubit>().loadPendingAudits(limit: 200);
-    if (!context.mounted) return;
-    final pending = context.read<ShiftsCubit>().state.pendingAuditShifts;
-    context.showThemedBottomSheet(
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSizes.lg,
-            AppSizes.lg,
-            AppSizes.lg,
-            AppSizes.lg,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Guardias pendientes de auditar',
-                style: context.textTheme.titleLarge,
-              ),
-              const SizedBox(height: AppSizes.xs),
-              Text(
-                'Cierra cada noche para actualizar los balances.',
-                style: context.textTheme.bodySmall,
-              ),
-              const SizedBox(height: AppSizes.md),
-              Flexible(
-                child: SizedBox(
-                  height: MediaQuery.sizeOf(context).height * 0.55,
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: pending.length,
-                    separatorBuilder: (_, _) => const Divider(),
-                    itemBuilder: (context, index) {
-                      final shift = pending[index];
-                      return ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(shift.template?.name ?? 'Turno'),
-                        subtitle: Text(
-                          DateFormat(
-                            "EEE d 'de' MMM",
-                            'es_ES',
-                          ).format(shift.date),
-                        ),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () {
-                          Navigator.pop(context);
-                          _openAudit(context, shift);
-                        },
-                      );
-                    },
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+  void _showAllPending(BuildContext context) {
+    context.showThemedBottomSheet(child: const _AllPendingAuditsSheet());
   }
 
   String _greeting(DateTime now) {
@@ -418,6 +359,124 @@ class HomePage extends StatelessWidget {
   String _capitalize(String value) {
     if (value.isEmpty) return value;
     return value[0].toUpperCase() + value.substring(1);
+  }
+}
+
+class _AllPendingAuditsSheet extends StatefulWidget {
+  const _AllPendingAuditsSheet();
+
+  @override
+  State<_AllPendingAuditsSheet> createState() => _AllPendingAuditsSheetState();
+}
+
+class _AllPendingAuditsSheetState extends State<_AllPendingAuditsSheet> {
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load(append: false));
+  }
+
+  Future<void> _load({required bool append}) async {
+    if (!mounted) return;
+    setState(() => _loading = true);
+    final cubit = context.read<ShiftsCubit>();
+    await cubit.loadPendingAudits(
+      limit: 100,
+      offset: append ? cubit.state.pendingAuditShifts.length : 0,
+      append: append,
+    );
+    if (mounted) setState(() => _loading = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSizes.lg,
+          AppSizes.lg,
+          AppSizes.lg,
+          AppSizes.lg,
+        ),
+        child: BlocBuilder<ShiftsCubit, ShiftsState>(
+          builder: (context, state) {
+            final pending = state.pendingAuditShifts;
+            final total = state.pendingAuditTotal;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Guardias pendientes de auditar',
+                  style: context.textTheme.titleLarge,
+                ),
+                const SizedBox(height: AppSizes.xs),
+                Text(
+                  'Mostrando ${pending.isEmpty ? 0 : 1}–${pending.length} '
+                  'de $total. Cierra cada noche para actualizar los balances.',
+                  style: context.textTheme.bodySmall,
+                ),
+                if (_loading) ...[
+                  const SizedBox(height: AppSizes.sm),
+                  const LinearProgressIndicator(minHeight: 2),
+                ],
+                const SizedBox(height: AppSizes.md),
+                Flexible(
+                  child: SizedBox(
+                    height: MediaQuery.sizeOf(context).height * 0.5,
+                    child: pending.isEmpty && _loading
+                        ? const Center(child: CircularProgressIndicator())
+                        : ListView.separated(
+                            shrinkWrap: true,
+                            itemCount: pending.length,
+                            separatorBuilder: (_, _) => const Divider(),
+                            itemBuilder: (context, index) {
+                              final shift = pending[index];
+                              return ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: Text(shift.template?.name ?? 'Turno'),
+                                subtitle: Text(
+                                  DateFormat(
+                                    "EEE d 'de' MMM",
+                                    'es_ES',
+                                  ).format(shift.date),
+                                ),
+                                trailing: const Icon(Icons.chevron_right),
+                                onTap: () {
+                                  final navigator = Navigator.of(context);
+                                  navigator.pop();
+                                  navigator.push(
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                          AuditShiftPage(shift: shift),
+                                    ),
+                                  );
+                                },
+                              );
+                            },
+                          ),
+                  ),
+                ),
+                if (pending.length < total) ...[
+                  const SizedBox(height: AppSizes.sm),
+                  Center(
+                    child: AppButton.secondary(
+                      label: 'Cargar más',
+                      icon: Icons.unfold_more,
+                      isLoading: _loading,
+                      onPressed: _loading ? null : () => _load(append: true),
+                    ),
+                  ),
+                ],
+              ],
+            );
+          },
+        ),
+      ),
+    );
   }
 }
 

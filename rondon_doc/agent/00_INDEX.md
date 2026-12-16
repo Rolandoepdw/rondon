@@ -50,10 +50,10 @@ When work happens:
 
 ## Current iteration
 
-- **Iteration:** Second audit remediation (schema v9).
-- **Goal:** close the temporal-boundary and history-null defects, reduce startup/history load, fix backup defaults, paginate history and harden deactivation/exceptions.
-- **Status:** S-01/S-02 and all P1 closed; most P2/P3 closed. S-18 (complete migration fixtures) and S-22 (domain error mapping) remain partial.
-- **Review response:** `rondon_doc/revisions/2026-12-06_segunda_auditoria/09_RESPUESTA_AGENTE.md`.
+- **Iteration:** Third audit remediation (schema v9).
+- **Goal:** close duplicate-migration audit integrity, evening reminder relevance, pending-audit pagination/SQL filtering, future-only exceptions, v8 overlap cleanup, and real backup schema metadata.
+- **Status:** T-01..T-07 closed with regression tests. Residual debt remains S-18 (complete v1/v3/v4/v6/v7 fixtures) and S-22 (domain error mapping).
+- **Review response:** `rondon_doc/revisions/2026-12-12_tercera_auditoria/09_RESPUESTA_AGENTE.md`.
 - **Non-goal for this iteration:** public/user documentation rewrite, cloud sync,
   multi-user, automatic push notifications.
 

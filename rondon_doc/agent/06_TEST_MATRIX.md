@@ -48,8 +48,15 @@ SQLite file.
 | `T-SEC-03` | `test/integration/v6_product_decisions_integration_test.dart` | old backup without notification keys gets defaults |
 | `T-SEC-04` | `test/integration/v7_integrity_integration_test.dart` | history pagination, deleted-shift history and display order |
 | `T-SEC-05` | `test/core/services/whatsapp_service_test.dart` | E.164 phone normalization |
+| `T-T3-01` | `test/database/v2_migration_test.dart` | v2 duplicates reconcile decisions/ledger/coverage; conflict rolls back |
+| `T-T3-02` | `test/features/notifications/reminder_schedule_test.dart`, `test/integration/reminder_coordinator_integration_test.dart` | evening reminders skip ended/audited shifts; reschedule removes them |
+| `T-T3-03` | `test/widget/pending_audits_sheet_test.dart` | “Ver todas” pages 100+100+60 and reaches the oldest shift |
+| `T-T3-04` | `test/integration/pending_audits_query_test.dart` | SQL end boundary, total/page and 2,200-shift performance |
+| `T-T3-05` | `test/integration/temporal_boundary_integration_test.dart` | `addException`/cleanup reject today and past without data |
+| `T-T3-06` | `test/database/v9_migration_test.dart` | v8 overlapping global/template exceptions deduplicate in v9 |
+| `T-T3-07` | `test/integration/v6_product_decisions_integration_test.dart` | backup schema metadata is 9, v8 restores, newer rejected, filenames collide-proof |
 
-Current suite: **91 tests**, `flutter analyze` clean.
+Current suite: **103 tests**, `flutter analyze` clean.
 
 ## Test layers
 

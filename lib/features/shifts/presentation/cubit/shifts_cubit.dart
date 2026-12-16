@@ -186,18 +186,36 @@ class ShiftsCubit extends Cubit<ShiftsState> {
     );
   }
 
-  Future<void> loadPendingAudits({int limit = 200}) async {
-    final result = await repository.getPendingAudits(limit: limit);
+  Future<void> loadPendingAudits({
+    int limit = 100,
+    int offset = 0,
+    bool append = false,
+  }) async {
+    final result = await repository.getPendingAudits(
+      limit: limit,
+      offset: offset,
+    );
     if (isClosed) return;
     result.fold(
       (failure) => emit(state.copyWith(errorMessage: failure.message)),
-      (page) => emit(
-        state.copyWith(
-          pendingAuditShifts: page.shifts,
-          pendingAuditTotal: page.total,
-          clearError: true,
-        ),
-      ),
+      (page) {
+        final merged = <ScheduledShiftEntity>[
+          if (append) ...state.pendingAuditShifts,
+          ...page.shifts,
+        ];
+        final seen = <String>{};
+        final unique = <ScheduledShiftEntity>[];
+        for (final shift in merged) {
+          if (seen.add(shift.id)) unique.add(shift);
+        }
+        emit(
+          state.copyWith(
+            pendingAuditShifts: unique,
+            pendingAuditTotal: page.total,
+            clearError: true,
+          ),
+        );
+      },
     );
   }
 

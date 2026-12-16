@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:dartz/dartz.dart';
 import 'package:path/path.dart' as p;
+import 'package:sqflite/sqflite.dart';
 import 'package:rondon/core/error/failures.dart';
 import 'package:rondon/core/utils/app_logger.dart';
 import 'package:rondon/database/app_database.dart';
@@ -27,7 +28,6 @@ class BackupFileInfo {
 class BackupService {
   static const formatName = 'rondon-backup';
   static const formatVersion = 1;
-  static const schemaVersion = 8;
 
   static const _tables = [
     'app_settings',
@@ -54,8 +54,10 @@ class BackupService {
   ];
 
   final AppDatabase appDatabase;
+  final DateTime Function() _now;
 
-  BackupService({required this.appDatabase});
+  BackupService({required this.appDatabase, DateTime Function()? now})
+    : _now = now ?? DateTime.now;
 
   Future<Either<Failure, BackupFileInfo>> createBackup() async {
     try {
@@ -70,11 +72,12 @@ class BackupService {
         }
       });
 
-      final now = DateTime.now();
+      final now = _now();
+      final currentVersion = await _schemaVersion(db);
       final payload = {
         'format': formatName,
         'formatVersion': formatVersion,
-        'schemaVersion': schemaVersion,
+        'schemaVersion': currentVersion,
         'exportedAt': now.toUtc().toIso8601String(),
         'tables': tables,
       };
@@ -88,7 +91,7 @@ class BackupService {
           '${now.minute.toString().padLeft(2, '0')}'
           '${now.second.toString().padLeft(2, '0')}'
           '-${now.microsecond.toString().padLeft(6, '0')}';
-      final file = File(p.join(directory.path, 'rondon-backup-$stamp.json'));
+      final file = await _claimBackupFile(directory, stamp);
       await file.writeAsString(
         const JsonEncoder.withIndent('  ').convert(payload),
       );
@@ -166,7 +169,9 @@ class BackupService {
         );
       }
       final decoded = jsonDecode(await file.readAsString());
-      final payload = _validatePayload(decoded);
+      final db = await appDatabase.database;
+      final currentVersion = await _schemaVersion(db);
+      final payload = _validatePayload(decoded, currentVersion);
 
       // Always leave a local escape hatch before replacing the database.
       final safety = await createBackup();
@@ -183,7 +188,6 @@ class BackupService {
         );
       }
 
-      final db = await appDatabase.database;
       await db.transaction((txn) async {
         for (final table in _deleteOrder) {
           await txn.delete(table);
@@ -235,7 +239,10 @@ class BackupService {
     }
   }
 
-  Map<String, List<Map<String, Object?>>> _validatePayload(Object? decoded) {
+  Map<String, List<Map<String, Object?>>> _validatePayload(
+    Object? decoded,
+    int currentSchemaVersion,
+  ) {
     if (decoded is! Map) {
       throw const FormatException('El archivo no es una copia de Rondón.');
     }
@@ -247,7 +254,7 @@ class BackupService {
       throw const FormatException('La versión de la copia no es compatible.');
     }
     final schemaVersion = decoded['schemaVersion'];
-    if (schemaVersion is! int || schemaVersion > BackupService.schemaVersion) {
+    if (schemaVersion is! int || schemaVersion > currentSchemaVersion) {
       throw const FormatException(
         'La copia viene de una versión más nueva de la aplicación.',
       );
@@ -273,11 +280,32 @@ class BackupService {
     return result;
   }
 
+  Future<File> _claimBackupFile(Directory directory, String stamp) async {
+    for (var attempt = 0; ; attempt++) {
+      final suffix = attempt == 0 ? '' : '-$attempt';
+      final candidate = File(
+        p.join(directory.path, 'rondon-backup-$stamp$suffix.json'),
+      );
+      try {
+        await candidate.create(exclusive: true);
+        return candidate;
+      } on FileSystemException {
+        if (await candidate.exists()) continue;
+        rethrow;
+      }
+    }
+  }
+
   Future<Directory> _backupDirectory(String databasePath) async {
     final directory = Directory(p.join(p.dirname(databasePath), 'backups'));
     if (!await directory.exists()) {
       await directory.create(recursive: true);
     }
     return directory;
+  }
+
+  Future<int> _schemaVersion(Database db) async {
+    final rows = await db.rawQuery('PRAGMA user_version');
+    return (rows.first.values.first as num).toInt();
   }
 }

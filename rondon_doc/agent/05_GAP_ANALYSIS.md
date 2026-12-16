@@ -156,14 +156,19 @@ found real defects. The response is in `revisions/09_RESPUESTA_AGENTE.md`.
 
 ### GAP-028 â€” Query batching (R-24)
 
-- **Status:** `PARTIAL`.
-- **Target:** batch shifts/assignments/templates and candidate queries; add
-  performance threshold.
+- **Status:** `DONE`.
+- **What landed:** batched shift/assignment/template hydration; pending-audit
+  end boundary is evaluated in SQL with a dedicated total query; the "Ver
+  todas" sheet pages 100 rows at a time.
+- **Tests:** 2,200-shift pending-query test (`pending_audits_query_test.dart`).
 
 ### GAP-029 â€” v2â†’v3 duplicate consolidation (R-26)
 
-- **Status:** `PARTIAL`.
-- **Target:** define merge policy for duplicate shifts and assignments.
+- **Status:** `DONE`.
+- **What landed:** v2 consolidation preserves the same-neighbor decision,
+  aborts on conflicting decisions, recalculates coverage when pending rows
+  remain, and never leaves an `AUDITADO + PENDIENTE` shift.
+- **Tests:** four v2 migration cases including rollback on conflict.
 
 ### GAP-031 â€” Midnight reload and remaining UX (R-32/R-42/R-44/R-45)
 
@@ -279,3 +284,16 @@ found real defects. The response is in `revisions/09_RESPUESTA_AGENTE.md`.
 | S-18 | PARTIAL | v2 fixture added; v1/v3/v4/v6/v7 fixtures still pending. |
 | S-19/S-20/S-21 | FIXED | Test comment, exception copy, E.164 normalization. |
 | S-22 | PARTIAL | Neighbor-name log removed; raw SQLite domain mapping pending. |
+
+## Third audit remediation (2026-12-12)
+
+| ID | Status | Fix |
+| :--- | :--- | :--- |
+| T-01 | FIXED | v2 duplicate consolidation reconciles decisions, ledger and coverage; conflicting decisions abort with rollback. |
+| T-02 | FIXED | Evening reminders skip audited and ended shifts using `endsAt` at the reminder instant. |
+| T-03 | FIXED | “Ver todas” paginates 100 at a time with explicit range and “Cargar más”. |
+| T-04 | FIXED | Pending-audit end boundary moved to SQL count/page queries; 2,200-shift test. |
+| T-05 | FIXED | Shared future-date validation in `addException`, preview and cleanup. |
+| T-06 | FIXED | v9 migration keeps global exception, removes overlapping template-specific rows and rebuilds unique index. |
+| T-07 | FIXED | Backup metadata uses real `PRAGMA user_version`; newer schema rejected; v8 restore covered. |
+| Extra | FIXED | Backup filenames claimed exclusively to prevent same-instant overwrite. |

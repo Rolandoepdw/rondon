@@ -316,3 +316,16 @@
 - **Status:** accepted and implemented after the second audit.
 - **Decision:** `getPendingAudits(limit, offset)` returns a page plus total using non-audited shifts only; shift hydration batches assignments and templates. Dashboard and reminders use it.
 - **Consequences:** S-03; 300-shift probe went from 188 ms to 25 ms.
+
+### D-037 — Third audit: migration reconciliation, reminder relevance and SQL pagination
+
+- **Status:** accepted and implemented after the third audit.
+- **Decision:**
+  - v2 duplicate consolidation transfers non-pending decisions over pending ones, aborts on incompatible decisions, marks preserved audits only when no pending rows remain, and recalculates coverage (`REPLANIFICADO`/`DEFICIT_OPERATIVO`) otherwise.
+  - Evening reminders only include non-audited shifts whose `endsAt` is after the reminder instant.
+  - Pending audits filter by end instant in SQL, support real pagination in the "Ver todas" sheet (100 per page), and never truncate silently.
+  - `addException`, preview and cleanup share the same future-date validation.
+  - v9 migration keeps the global exception and removes overlapping template-specific rows before recreating the unique index.
+  - Backup metadata reads the real database schema version; backup filenames are claimed exclusively so two copies at the same clock instant cannot overwrite each other.
+- **Why:** the third audit found historical audit corruption, misleading reminders, hidden old pending audits, and inconsistent contracts on legacy paths.
+- **Consequences:** T-01..T-07 are closed; regression tests cover all seven findings plus backup collision.

@@ -7,6 +7,7 @@ import 'package:rondon/features/neighbors/data/repositories/neighbor_repository_
 import 'package:rondon/features/shifts/data/repositories/schedule_exception_repository_impl.dart';
 import 'package:rondon/features/shifts/data/repositories/shift_repository_impl.dart';
 import 'package:rondon/features/shifts/domain/entities/assignment_change.dart';
+import 'package:rondon/features/shifts/domain/entities/schedule_exception.dart';
 
 import '../support/db_harness.dart';
 import '../support/shift_fixtures.dart';
@@ -115,6 +116,60 @@ void main() {
       true,
     );
   });
+
+  test(
+    'addException and cleanup reject past dates without leaving data',
+    () async {
+      final todayAdd = await exceptions.addException(
+        ScheduleExceptionEntity(
+          id: 'exc-today',
+          date: DateTime(2026, 11, 15),
+          reason: 'Hoy',
+          createdAt: fakeNow,
+        ),
+      );
+      expect(todayAdd.isLeft(), true);
+      final yesterdayAdd = await exceptions.addException(
+        ScheduleExceptionEntity(
+          id: 'exc-yesterday',
+          date: DateTime(2026, 11, 14),
+          reason: 'Ayer',
+          createdAt: fakeNow,
+        ),
+      );
+      expect(yesterdayAdd.isLeft(), true);
+
+      final cleanup = await exceptions.createExceptionWithCleanup(
+        ScheduleExceptionEntity(
+          id: 'exc-cleanup-today',
+          date: DateTime(2026, 11, 15),
+          reason: 'Hoy con limpieza',
+          createdAt: fakeNow,
+        ),
+      );
+      expect(cleanup.isLeft(), true);
+
+      final futureAdd = await exceptions.addException(
+        ScheduleExceptionEntity(
+          id: 'exc-future',
+          date: DateTime(2026, 11, 16),
+          reason: 'Mañana',
+          createdAt: fakeNow,
+        ),
+      );
+      expect(futureAdd.isRight(), true);
+
+      final rows = await db.query(
+        'schedule_exceptions',
+        columns: ['id', 'date'],
+        orderBy: 'id ASC',
+      );
+      expect(rows.length, 1);
+      expect(rows.single['id'], 'exc-future');
+      expect(rows.single['date'], '2026-11-16');
+      expect(await assignedNeighborIds(db, 'ended'), ['n1']);
+    },
+  );
 
   test('an in-progress shift cannot be edited', () async {
     fakeNow = DateTime(2026, 11, 15, 21);

@@ -245,11 +245,12 @@ void main() {
       await insertNeighbor(db, 'n1', name: 'Neighbor One');
       final exceptions = ScheduleExceptionRepositoryImpl(
         appDatabase: appDatabase,
+        now: () => fakeNow,
       );
       final result = await exceptions.addException(
         ScheduleExceptionEntity(
           id: 'exc-1',
-          date: DateTime(2026, 11, 2),
+          date: DateTime(2026, 11, 20),
           reason: 'Fiesta del barrio',
           createdAt: DateTime(2026, 11, 1),
         ),
@@ -269,8 +270,8 @@ void main() {
 
       final generated = await usecase(
         GenerateParams(
-          startDate: DateTime(2026, 11, 2),
-          endDate: DateTime(2026, 11, 3),
+          startDate: DateTime(2026, 11, 20),
+          endDate: DateTime(2026, 11, 21),
         ),
       );
       expect(generated.isRight(), true);
@@ -278,13 +279,13 @@ void main() {
       final shiftsOnExcludedDay = await db.query(
         'scheduled_shifts',
         where: 'date = ?',
-        whereArgs: ['2026-11-02'],
+        whereArgs: ['2026-11-20'],
       );
       expect(shiftsOnExcludedDay, isEmpty);
       final generatedOnOtherDay = await db.query(
         'scheduled_shifts',
         where: 'date = ?',
-        whereArgs: ['2026-11-03'],
+        whereArgs: ['2026-11-21'],
       );
       expect(generatedOnOtherDay, isNotEmpty);
     },
@@ -311,6 +312,10 @@ void main() {
       final path = created
           .getOrElse(() => throw StateError('backup failed'))
           .path;
+      final payload =
+          jsonDecode(await File(path).readAsString()) as Map<String, dynamic>;
+      expect(payload['schemaVersion'], await db.getVersion());
+      expect(payload['schemaVersion'], 9);
 
       await DatabaseSeeder.clearDatabase();
       expect(await db.query('neighbors'), isEmpty);
@@ -325,6 +330,62 @@ void main() {
       expect((await backup.restoreBackup(path)).isRight(), true);
       expect((await db.query('neighbors')).length, 1);
       expect(await _balance(db, 'n1'), -1);
+    },
+  );
+
+  test('backup files never collide even at the same clock instant', () async {
+    final fixedNow = DateTime(2026, 11, 10, 12);
+    final backup = BackupService(appDatabase: appDatabase, now: () => fixedNow);
+    final first = await backup.createBackup();
+    final second = await backup.createBackup();
+
+    final firstPath = first
+        .getOrElse(() => throw StateError('first failed'))
+        .path;
+    final secondPath = second
+        .getOrElse(() => throw StateError('second failed'))
+        .path;
+    expect(firstPath, isNot(secondPath));
+    expect(await File(firstPath).exists(), true);
+    expect(await File(secondPath).exists(), true);
+  });
+
+  test(
+    'backup from a newer schema is rejected without touching data',
+    () async {
+      await insertTemplate(db, 'tpl-1');
+      await insertNeighbor(db, 'n1', name: 'Original');
+
+      final backup = BackupService(appDatabase: appDatabase);
+      final created = await backup.createBackup();
+      final original = created.getOrElse(
+        () => throw StateError('backup failed'),
+      );
+      final payload = jsonDecode(
+        await File(original.path).readAsString(),
+      ) as Map<String, dynamic>;
+      payload['schemaVersion'] = 10;
+      final futurePath =
+          '${Directory.systemTemp.path}${Platform.pathSeparator}'
+          'rondon-future-${DateTime.now().microsecondsSinceEpoch}.json';
+      await File(futurePath).writeAsString(jsonEncode(payload));
+
+      await db.update(
+        'neighbors',
+        {'full_name': 'Cambiado antes de restaurar'},
+        where: 'id = ?',
+        whereArgs: ['n1'],
+      );
+      final restored = await backup.restoreBackup(futurePath);
+      expect(restored.isLeft(), true);
+      final row = await db.query(
+        'neighbors',
+        columns: ['full_name'],
+        where: 'id = ?',
+        whereArgs: ['n1'],
+      );
+      expect(row.single['full_name'], 'Cambiado antes de restaurar');
+      await File(futurePath).delete();
     },
   );
 
@@ -363,6 +424,7 @@ void main() {
       final payload = jsonDecode(
         await File(original.path).readAsString(),
       ) as Map<String, dynamic>;
+      payload['schemaVersion'] = 8;
       final tables = payload['tables'] as Map<String, dynamic>;
       final settings = tables['app_settings'] as List<dynamic>;
       settings.removeWhere(

@@ -73,65 +73,66 @@ class ShiftRepositoryImpl implements IShiftRepository {
     try {
       final db = await appDatabase.database;
       final clock = now();
-      final today = _dateOnly(clock);
-      // Only non-audited shifts can be pending. Today is included because a
-      // shift that started today may already have ended.
-      final rows = await db.rawQuery(
-        '''
-        SELECT s.id, s.date,
-               COALESCE(s.start_time, t.start_time) AS start_time,
-               COALESCE(s.end_time, t.end_time) AS end_time
+      final todayDate = _dateOnly(clock);
+      final yesterdayDate = DateTime(
+        todayDate.year,
+        todayDate.month,
+        todayDate.day - 1,
+      );
+      final today = _dateString(todayDate);
+      final yesterday = _dateString(yesterdayDate);
+      final nowTime =
+          '${clock.hour.toString().padLeft(2, '0')}:'
+          '${clock.minute.toString().padLeft(2, '0')}';
+      const startExpr = "COALESCE(s.start_time, t.start_time, '00:00')";
+      const endExpr = "COALESCE(s.end_time, t.end_time, '00:00')";
+      // A shift is pending when it is not audited and its end instant has
+      // passed. Same-day and overnight shifts need different comparisons.
+      final pendingWhere =
+          '''
+        s.status != ? AND (
+          ($endExpr > $startExpr
+            AND (s.date < ? OR (s.date = ? AND $endExpr <= ?)))
+          OR
+          ($endExpr <= $startExpr
+            AND (s.date < ? OR (s.date = ? AND $endExpr <= ?)))
+        )
+      ''';
+      final args = <Object?>[
+        ShiftStatus.auditado.value,
+        today,
+        today,
+        nowTime,
+        yesterday,
+        yesterday,
+        nowTime,
+      ];
+
+      final countRows = await db.rawQuery('''
+        SELECT COUNT(*) AS total
         FROM scheduled_shifts s
         LEFT JOIN shift_templates t ON t.id = s.shift_template_id
-        WHERE s.status != ? AND s.date <= ?
-        ORDER BY s.date DESC
+        WHERE $pendingWhere
+      ''', args);
+      final total = (countRows.first['total'] as num?)?.toInt() ?? 0;
+
+      final rows = await db.rawQuery(
+        '''
+        SELECT s.*
+        FROM scheduled_shifts s
+        LEFT JOIN shift_templates t ON t.id = s.shift_template_id
+        WHERE $pendingWhere
+        ORDER BY s.date DESC, s.id DESC
+        LIMIT ? OFFSET ?
       ''',
-        [ShiftStatus.auditado.value, _dateString(today)],
+        [...args, limit, offset],
       );
-
-      final pendingIds = <String>[];
-      for (final row in rows) {
-        if (_hasEndedAt(
-          row['date'] as String,
-          row['start_time'] as String?,
-          row['end_time'] as String?,
-          clock,
-        )) {
-          pendingIds.add(row['id'] as String);
-        }
-      }
-
-      final pageIds = pendingIds.skip(offset).take(limit).toList();
-      final page = pageIds.isEmpty
-          ? <ScheduledShiftEntity>[]
-          : await _getShiftsByIds(db, pageIds);
-      final byId = {for (final shift in page) shift.id: shift};
       return Right(
-        PendingAuditPage(
-          shifts: [
-            for (final id in pageIds)
-              if (byId[id] != null) byId[id]!,
-          ],
-          total: pendingIds.length,
-        ),
+        PendingAuditPage(shifts: await _hydrateShifts(db, rows), total: total),
       );
     } catch (e) {
       return Left(DatabaseFailure(e.toString()));
     }
-  }
-
-  Future<List<ScheduledShiftEntity>> _getShiftsByIds(
-    Database db,
-    List<String> ids,
-  ) async {
-    if (ids.isEmpty) return const [];
-    final placeholders = List.filled(ids.length, '?').join(', ');
-    final rows = await db.query(
-      'scheduled_shifts',
-      where: 'id IN ($placeholders)',
-      whereArgs: ids,
-    );
-    return _hydrateShifts(db, rows);
   }
 
   Future<List<ScheduledShiftEntity>> _hydrateShifts(
@@ -1817,41 +1818,6 @@ class ShiftRepositoryImpl implements IShiftRepository {
       '${date.year.toString().padLeft(4, '0')}-'
       '${date.month.toString().padLeft(2, '0')}-'
       '${date.day.toString().padLeft(2, '0')}';
-
-  bool _hasEndedAt(
-    String date,
-    String? startTime,
-    String? endTime,
-    DateTime clock,
-  ) {
-    final day = DateTime.parse(date);
-    final startParts = (startTime ?? '00:00').split(':');
-    final endParts = (endTime ?? '00:00').split(':');
-    final start = DateTime(
-      day.year,
-      day.month,
-      day.day,
-      int.tryParse(startParts.first) ?? 0,
-      startParts.length > 1 ? int.tryParse(startParts[1]) ?? 0 : 0,
-    );
-    var end = DateTime(
-      day.year,
-      day.month,
-      day.day,
-      int.tryParse(endParts.first) ?? 0,
-      endParts.length > 1 ? int.tryParse(endParts[1]) ?? 0 : 0,
-    );
-    if (!end.isAfter(start)) {
-      end = DateTime(
-        day.year,
-        day.month,
-        day.day + 1,
-        int.tryParse(endParts.first) ?? 0,
-        endParts.length > 1 ? int.tryParse(endParts[1]) ?? 0 : 0,
-      );
-    }
-    return !clock.isBefore(end);
-  }
 }
 
 class _ShiftContext {

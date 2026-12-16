@@ -18,6 +18,17 @@ void main() {
     displayOrder: 1,
     isActive: true,
   );
+  final morningTemplate = ShiftTemplateEntity(
+    id: 'tpl-morning',
+    name: 'Madrugada',
+    startTime: '00:00',
+    endTime: '04:00',
+    allowedGender: AllowedGenderPolicy.mixed,
+    targetQuota: 2,
+    minActiveProfiles: 1,
+    displayOrder: 2,
+    isActive: true,
+  );
   final neighbor = NeighborEntity(
     id: 'n1',
     fullName: 'Ana',
@@ -27,13 +38,19 @@ void main() {
     isActive: true,
   );
 
-  ScheduledShiftEntity shift(String id, DateTime date) {
+  ScheduledShiftEntity shift(
+    String id,
+    DateTime date, {
+    ShiftTemplateEntity? templateOverride,
+    ShiftStatus status = ShiftStatus.planificado,
+  }) {
+    final effectiveTemplate = templateOverride ?? template;
     return ScheduledShiftEntity(
       id: id,
       date: date,
-      shiftTemplateId: 'tpl',
-      template: template,
-      status: ShiftStatus.planificado,
+      shiftTemplateId: effectiveTemplate.id,
+      template: effectiveTemplate,
+      status: status,
       assignments: [
         ShiftAssignmentEntity(
           id: 'a-$id',
@@ -121,6 +138,65 @@ void main() {
       eveningEnabled: true,
     );
     expect(noAudits, isEmpty);
+  });
+
+  test('evening reminder ignores ended morning and audited shifts', () {
+    final day = DateTime(2026, 12, 5);
+    final onlyMorning = builder.build(
+      now: DateTime(2026, 12, 5, 7),
+      shifts: [shift('m1', day, templateOverride: morningTemplate)],
+      pendingAuditCount: 0,
+      morningTime: '08:00',
+      eveningTime: '20:00',
+      morningEnabled: true,
+      eveningEnabled: true,
+    );
+    expect(onlyMorning, isEmpty);
+
+    final onlyAudited = builder.build(
+      now: DateTime(2026, 12, 5, 7),
+      shifts: [shift('a1', day, status: ShiftStatus.auditado)],
+      pendingAuditCount: 0,
+      morningTime: '08:00',
+      eveningTime: '20:00',
+      morningEnabled: true,
+      eveningEnabled: true,
+    );
+    expect(onlyAudited, isEmpty);
+
+    final auditedWithPendingAudits = builder.build(
+      now: DateTime(2026, 12, 5, 7),
+      shifts: [shift('a1', day, status: ShiftStatus.auditado)],
+      pendingAuditCount: 1,
+      morningTime: '08:00',
+      eveningTime: '20:00',
+      morningEnabled: true,
+      eveningEnabled: true,
+    );
+    expect(auditedWithPendingAudits.length, 7);
+    expect(
+      auditedWithPendingAudits.every(
+        (request) => request.scheduledAt.hour == 8,
+      ),
+      true,
+    );
+
+    final mixed = builder.build(
+      now: DateTime(2026, 12, 5, 7),
+      shifts: [
+        shift('m1', day, templateOverride: morningTemplate),
+        shift('a1', day, status: ShiftStatus.auditado),
+        shift('n1', day),
+      ],
+      pendingAuditCount: 0,
+      morningTime: '08:00',
+      eveningTime: '20:00',
+      morningEnabled: true,
+      eveningEnabled: true,
+    );
+    expect(mixed.length, 1);
+    expect(mixed.single.scheduledAt, DateTime(2026, 12, 5, 20));
+    expect(mixed.single.body, contains('Ana'));
   });
 
   test('stable ids distinguish date and reminder kind', () {

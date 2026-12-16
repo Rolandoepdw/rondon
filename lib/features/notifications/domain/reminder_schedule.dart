@@ -90,6 +90,8 @@ class ReminderScheduleBuilder {
 
         final dayShifts = shifts
             .where((shift) => _isSameDay(shift.date, day))
+            .where((shift) => shift.status != ShiftStatus.auditado)
+            .where((shift) => shift.endsAt.isAfter(at))
             .toList();
         if (dayShifts.isEmpty) continue;
 

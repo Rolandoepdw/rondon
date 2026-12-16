@@ -229,28 +229,10 @@ class AppDatabase {
       );
       if (rows.length < 2) continue;
       final keepId = rows.first['id'] as String;
-      var audited = rows.any((row) => row['status'] == 'AUDITADO');
+      final hadAudit = rows.any((row) => row['status'] == 'AUDITADO');
       for (final duplicate in rows.skip(1)) {
         final duplicateId = duplicate['id'] as String;
-        // Move assignments that do not collide with the keeper. Colliding
-        // rows are dropped only after their ledger is moved.
-        await db.rawUpdate(
-          '''
-          UPDATE shift_assignments
-          SET scheduled_shift_id = ?
-          WHERE scheduled_shift_id = ?
-            AND neighbor_id NOT IN (
-              SELECT neighbor_id FROM shift_assignments
-              WHERE scheduled_shift_id = ?
-            )
-        ''',
-          [keepId, duplicateId, keepId],
-        );
-        await db.delete(
-          'shift_assignments',
-          where: 'scheduled_shift_id = ?',
-          whereArgs: [duplicateId],
-        );
+        await _mergeDuplicateAssignments(db, keepId, duplicateId);
         await db.update(
           'balance_ledger_records',
           {'scheduled_shift_id': keepId},
@@ -263,14 +245,120 @@ class AppDatabase {
           whereArgs: [duplicateId],
         );
       }
-      if (audited) {
+      if (hadAudit) {
+        final pending = await db.query(
+          'shift_assignments',
+          columns: ['id'],
+          where: 'scheduled_shift_id = ? AND attendance_status = ?',
+          whereArgs: [keepId, 'PENDIENTE'],
+          limit: 1,
+        );
+        await db.update(
+          'shift_assignments',
+          {'balance_impacted': 1},
+          where: 'scheduled_shift_id = ? AND attendance_status != ?',
+          whereArgs: [keepId, 'PENDIENTE'],
+        );
+        // Never leave a closed audit with undecided attendance. A duplicate
+        // audited shift with pending rows downgrades so the operator can see
+        // and close it through the normal audit flow.
+        final status = pending.isNotEmpty
+            ? await _legacyCoverageStatus(db, keepId)
+            : 'AUDITADO';
         await db.update(
           'scheduled_shifts',
-          {'status': 'AUDITADO'},
+          {'status': status},
           where: 'id = ?',
           whereArgs: [keepId],
         );
       }
+    }
+  }
+
+  Future<String> _legacyCoverageStatus(Database db, String shiftId) async {
+    final rows = await db.rawQuery(
+      '''
+      SELECT t.target_quota AS quota,
+             t.min_active_profiles AS min_active,
+             (SELECT COUNT(*) FROM shift_assignments a
+               WHERE a.scheduled_shift_id = s.id
+                 AND a.attendance_status != 'FALTA') AS effective,
+             (SELECT COUNT(*) FROM shift_assignments a
+               WHERE a.scheduled_shift_id = s.id
+                 AND a.attendance_status != 'FALTA'
+                 AND a.effective_operational_profile = 'ACTIVE') AS active
+      FROM scheduled_shifts s
+      LEFT JOIN shift_templates t ON t.id = s.shift_template_id
+      WHERE s.id = ?
+    ''',
+      [shiftId],
+    );
+    if (rows.isEmpty) return 'DEFICIT_OPERATIVO';
+    final row = rows.first;
+    final quota = (row['quota'] as num?)?.toInt() ?? 0;
+    final minActive = (row['min_active'] as num?)?.toInt() ?? 0;
+    final effective = (row['effective'] as num?)?.toInt() ?? 0;
+    final active = (row['active'] as num?)?.toInt() ?? 0;
+    return effective >= quota && active >= minActive
+        ? 'REPLANIFICADO'
+        : 'DEFICIT_OPERATIVO';
+  }
+
+  Future _mergeDuplicateAssignments(
+    Database db,
+    String keepId,
+    String duplicateId,
+  ) async {
+    final duplicateAssignments = await db.query(
+      'shift_assignments',
+      where: 'scheduled_shift_id = ?',
+      whereArgs: [duplicateId],
+    );
+    for (final assignment in duplicateAssignments) {
+      final neighborId = assignment['neighbor_id'];
+      final existing = await db.query(
+        'shift_assignments',
+        where: 'scheduled_shift_id = ? AND neighbor_id = ?',
+        whereArgs: [keepId, neighborId],
+        limit: 1,
+      );
+      if (existing.isEmpty) {
+        await db.update(
+          'shift_assignments',
+          {'scheduled_shift_id': keepId},
+          where: 'id = ?',
+          whereArgs: [assignment['id']],
+        );
+        continue;
+      }
+
+      final keeper = existing.first;
+      final keeperStatus =
+          keeper['attendance_status'] as String? ?? 'PENDIENTE';
+      final duplicateStatus =
+          assignment['attendance_status'] as String? ?? 'PENDIENTE';
+      final keeperPending = keeperStatus == 'PENDIENTE';
+      final duplicatePending = duplicateStatus == 'PENDIENTE';
+      if (keeperPending && !duplicatePending) {
+        await db.update(
+          'shift_assignments',
+          {'attendance_status': duplicateStatus, 'balance_impacted': 1},
+          where: 'id = ?',
+          whereArgs: [keeper['id']],
+        );
+      } else if (!keeperPending &&
+          !duplicatePending &&
+          keeperStatus != duplicateStatus) {
+        throw StateError(
+          'No se puede consolidar el turno $keepId: hay decisiones de '
+          'asistencia incompatibles para el vecino $neighborId.',
+        );
+      }
+      await db.delete(
+        'shift_assignments',
+        where: 'id = ?',
+        whereArgs: [assignment['id']],
+      );
     }
   }
 
@@ -308,6 +396,17 @@ class AppDatabase {
           )
     ''');
 
+    // A global exception and a template-specific one for the same date
+    // overlap. Keep the global as the broader intent, then deduplicate rows
+    // that share the exact same scope.
+    await db.execute('''
+      DELETE FROM schedule_exceptions
+      WHERE shift_template_id IS NOT NULL
+        AND date IN (
+          SELECT date FROM schedule_exceptions
+          WHERE shift_template_id IS NULL
+        )
+    ''');
     await db.execute('''
       DELETE FROM schedule_exceptions
       WHERE rowid NOT IN (

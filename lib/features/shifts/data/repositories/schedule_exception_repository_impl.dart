@@ -47,6 +47,10 @@ class ScheduleExceptionRepositoryImpl implements IScheduleExceptionRepository {
     try {
       final db = await appDatabase.database;
       return await db.transaction<Either<Failure, void>>((txn) async {
+        final dateError = _futureDateError(exception.date);
+        if (dateError != null) {
+          return Left(ValidationFailure(dateError));
+        }
         final duplicate = await _findDuplicate(txn, exception);
         if (duplicate) {
           return const Left(
@@ -85,6 +89,10 @@ class ScheduleExceptionRepositoryImpl implements IScheduleExceptionRepository {
     try {
       final db = await appDatabase.database;
       return await db.transaction<Either<Failure, int>>((txn) async {
+        final dateError = _futureDateError(exception.date);
+        if (dateError != null) {
+          return Left(ValidationFailure(dateError));
+        }
         if (await _findDuplicate(txn, exception)) {
           return const Left(
             ValidationFailure(
@@ -175,21 +183,26 @@ class ScheduleExceptionRepositoryImpl implements IScheduleExceptionRepository {
     );
   }
 
+  String? _futureDateError(DateTime date) {
+    final target = DateTime(date.year, date.month, date.day);
+    final clock = now();
+    final today = DateTime(clock.year, clock.month, clock.day);
+    if (target.isAfter(today)) return null;
+    return 'Las excepciones solo se pueden crear para fechas futuras. '
+        'Para una fecha pasada o de hoy, audita o corrige los turnos.';
+  }
+
   Future<ScheduleExceptionPreview> _preview(
     DatabaseExecutor db, {
     required DateTime date,
     String? shiftTemplateId,
   }) async {
-    final target = DateTime(date.year, date.month, date.day);
-    final clock = now();
-    final today = DateTime(clock.year, clock.month, clock.day);
-    if (!target.isAfter(today)) {
-      return const ScheduleExceptionPreview(
-        safeShiftIds: [],
+    final dateError = _futureDateError(date);
+    if (dateError != null) {
+      return ScheduleExceptionPreview(
+        safeShiftIds: const [],
         blockedCount: 1,
-        blockedReason:
-            'Las excepciones solo se pueden crear para fechas futuras. '
-            'Para una fecha pasada o de hoy, audita o corrige los turnos.',
+        blockedReason: dateError,
       );
     }
 
